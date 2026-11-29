@@ -17,6 +17,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
+import android.view.inputmethod.BaseInputConnection;
 import android.widget.EditText;
 import android.widget.PopupWindow;
 import android.widget.TextView;
@@ -24,6 +25,9 @@ import android.widget.TextView;
 import java.util.ArrayList;
 
 /**
+ * Automatic writing: when "Avto: yangi lotin" or "Avto: kiril" is chosen in the chip menu, the plain Latin letters
+ * that are typed are changed on the spot (lochin -> loçin / лочин). Nothing is chosen at the first start.
+ *
  * A small "Аб ⇄ Ab" chip that floats above the message field while there is text in it.
  * The arrow (\u2303) part opens a row of text style buttons (bold, italic, ...).
  * Tap the text part to change the writing system of the typed text (Cyrillic / Latin / new Latin).
@@ -119,6 +123,18 @@ public class UzScriptChip {
     private SpannableStringBuilder undoBefore;
     private String undoAfter;
 
+    // automatic writing
+    private static final int AUTO_OFF = 0;
+    private static final int AUTO_NEW = 1; // plain Latin typed -> new Latin (ş ç ö ğ)
+    private static final int AUTO_CYR = 2; // plain Latin typed -> Cyrillic
+    private int autoMode;
+    private boolean converting;
+    private int prevLen;
+    private String lastWord = "";
+    private String lastRaw = "";
+    private int lastWordStart = -1;
+    private android.widget.LinearLayout chipRow;
+
     private final ViewTreeObserver.OnPreDrawListener preDraw = () -> {
         if (popup != null && popup.isShowing() || optsPopup != null && optsPopup.isShowing()) {
             reposition();
@@ -142,6 +158,13 @@ public class UzScriptChip {
     private UzScriptChip(EditText edit, Actions actions) {
         this.edit = edit;
         this.actions = actions;
+        try {
+            autoMode = edit.getContext().getSharedPreferences("uz_script_chip", Context.MODE_PRIVATE).getInt("auto", AUTO_OFF);
+        } catch (Throwable ignored) {
+            autoMode = AUTO_OFF;
+        }
+        Editable initial = edit.getText();
+        prevLen = initial == null ? 0 : initial.length();
         edit.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {
@@ -153,6 +176,7 @@ public class UzScriptChip {
 
             @Override
             public void afterTextChanged(Editable s) {
+                autoConvert(s);
                 refresh();
             }
         });
@@ -229,7 +253,7 @@ public class UzScriptChip {
             rowLp.bottomMargin = dp(6);
             root.addView(styleRow, rowLp);
 
-            android.widget.LinearLayout chipRow = new android.widget.LinearLayout(ctx);
+            chipRow = new android.widget.LinearLayout(ctx);
             chipRow.setOrientation(android.widget.LinearLayout.HORIZONTAL);
             chipRow.setGravity(Gravity.CENTER_VERTICAL);
             chipRow.setBackground(pill(Color.WHITE, 18));
@@ -257,6 +281,7 @@ public class UzScriptChip {
             root.addView(chipRow, new android.widget.LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+            updateChipLabel();
             popup = new PopupWindow(root, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             popup.setFocusable(false);
             popup.setOutsideTouchable(false);
@@ -519,6 +544,122 @@ public class UzScriptChip {
         }
     }
 
+    /* ---------------- automatic writing ---------------- */
+
+    private void setAuto(int mode) {
+        autoMode = mode;
+        lastWord = "";
+        lastRaw = "";
+        lastWordStart = -1;
+        try {
+            edit.getContext().getSharedPreferences("uz_script_chip", Context.MODE_PRIVATE)
+                    .edit().putInt("auto", mode).apply();
+        } catch (Throwable ignored) {
+        }
+        updateChipLabel();
+        try {
+            android.widget.Toast.makeText(edit.getContext(),
+                    mode == AUTO_NEW ? "Avto: yangi lotin yoqildi" : mode == AUTO_CYR ? "Avto: kiril yoqildi" : "Avto o'chirildi",
+                    android.widget.Toast.LENGTH_SHORT).show();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void updateChipLabel() {
+        if (chip == null) {
+            return;
+        }
+        chip.setText(autoMode == AUTO_NEW ? "Avto: \u015F \u00E7" : autoMode == AUTO_CYR ? "Avto: \u0410\u0431" : "\u0410\u0431 \u21C4 Ab");
+        if (chipRow != null) {
+            chipRow.setBackground(pill(autoMode != AUTO_OFF ? 0xFFDCEBFB : Color.WHITE, 18));
+        }
+    }
+
+    private static boolean isApostropheChar(char c) {
+        return c == '\'' || c == '\u2018' || c == '\u2019' || c == '\u02BB' || c == '\u02BC' || c == '`' || c == '\u00B4';
+    }
+
+    private static boolean isWordChar(char c) {
+        return Character.isLetter(c) || isApostropheChar(c);
+    }
+
+    private static boolean isTypedLatin(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || isApostropheChar(c);
+    }
+
+    /** Back to plain Latin letters, so the word can be written again from the start. */
+    private static String toLatin(String word) {
+        int script = UzScript.detect(word);
+        if (script == UzScript.NONE || script == UzScript.LAT) {
+            return word;
+        }
+        return UzScript.convert(word, script, UzScript.LAT);
+    }
+
+    /**
+     * Called after every change of the text. When one plain Latin letter was typed, the word that is being
+     * written is converted again from its Latin letters (so "c" + "h" becomes ç / ч at once).
+     */
+    private void autoConvert(Editable e) {
+        final int previous = prevLen;
+        prevLen = e.length();
+        if (autoMode == AUTO_OFF || converting) {
+            return;
+        }
+        final int cursor = edit.getSelectionStart();
+        if (cursor <= 0 || cursor != edit.getSelectionEnd() || cursor > e.length()) {
+            return;
+        }
+        int ws = cursor;
+        while (ws > 0 && isWordChar(e.charAt(ws - 1))) {
+            ws--;
+        }
+        if (ws == cursor) {
+            lastWord = "";
+            lastRaw = "";
+            lastWordStart = -1;
+            return;
+        }
+        final String word = e.subSequence(ws, cursor).toString();
+        final char typed = e.charAt(cursor - 1);
+
+        // links, @names, #tags and /commands are left as they are
+        boolean skip = false;
+        if (ws > 0) {
+            char p = e.charAt(ws - 1);
+            skip = p == '/' || p == '@' || p == '#' || p == '_' || p == ':'
+                    || (p == '.' && ws >= 2 && Character.isLetter(e.charAt(ws - 2)));
+        }
+        if (skip || e.length() - previous != 1 || !isTypedLatin(typed)
+                || e.getSpans(ws, cursor, ReplacementSpan.class).length > 0) {
+            // a paste, a deletion, a cursor jump or a non-Latin letter: only remember the word
+            lastWord = word;
+            lastRaw = toLatin(word);
+            lastWordStart = ws;
+            return;
+        }
+
+        final String prefix = word.substring(0, word.length() - 1);
+        final String rawPrefix = (ws == lastWordStart && prefix.equals(lastWord)) ? lastRaw : toLatin(prefix);
+        final String raw = rawPrefix + typed;
+        final String converted = UzScript.convert(raw, UzScript.LAT, autoMode == AUTO_NEW ? UzScript.NEW : UzScript.CYR);
+        if (!converted.equals(word)) {
+            converting = true;
+            try {
+                BaseInputConnection.removeComposingSpans(e);
+                e.replace(ws, cursor, converted);
+                edit.setSelection(Math.min(ws + converted.length(), e.length()));
+            } catch (Throwable ignored) {
+            } finally {
+                converting = false;
+            }
+            prevLen = e.length();
+        }
+        lastWord = converted;
+        lastRaw = raw;
+        lastWordStart = ws;
+    }
+
     /* ---------------- menu ---------------- */
 
     private void showMenu() {
@@ -530,6 +671,10 @@ public class UzScriptChip {
         final ArrayList<String> labels = new ArrayList<>();
         final ArrayList<int[]> actions = new ArrayList<>();
 
+        labels.add((autoMode == AUTO_NEW ? "\u2611  " : "\u2610  ") + "Avto: yangi lotin (ş ç ö ğ)");
+        actions.add(new int[]{-1, AUTO_NEW});
+        labels.add((autoMode == AUTO_CYR ? "\u2611  " : "\u2610  ") + "Avto: kiril");
+        actions.add(new int[]{-1, AUTO_CYR});
         if (undoAfter != null && undoBefore != null && text.toString().equals(undoAfter)) {
             labels.add("↶  Qaytarish");
             actions.add(null);
@@ -570,6 +715,9 @@ public class UzScriptChip {
                         int[] a = actions.get(which);
                         if (a == null) {
                             undo();
+                        } else if (a[0] == -1) {
+                            // tap the chosen one again to switch the automatic writing off
+                            setAuto(autoMode == a[1] ? AUTO_OFF : a[1]);
                         } else {
                             apply(a[0], a[1]);
                         }
