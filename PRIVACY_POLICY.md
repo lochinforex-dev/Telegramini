@@ -1,63 +1,23 @@
-# Privacy Policy — FastMessenger
-
-_Last updated: 25 October 2026_
-
-FastMessenger ("the app") is an **unofficial** messaging client. It is built on the
-open-source code of Telegram for Android and uses the Telegram API. The app is not
-made, endorsed or supported by Telegram FZ-LLC.
-
-## 1. Who we are
-
-Developer: **LOCHINBEKJON VA HAMIDA **
-Contact: **Telegram — @DilmurodovLochinbek** (https://t.me/DilmurodovLochinbek)
-
-## 2. How your data is handled
-
-The app connects directly to Telegram's servers. Your phone number, messages,
-media, contacts, groups, channels and account settings are sent to and stored by
-Telegram, and are handled according to Telegram's own Privacy Policy:
-https://telegram.org/privacy
-
-The developer of FastMessenger does **not** operate its own servers for messages,
-and does **not** receive, read, store or sell your messages, contacts or other
-personal content. The developer does not add its own analytics, advertising or
-tracking code to the app.
-
-## 3. Data stored on your device
-
-Like the original client, the app stores data locally on your device so that it can
-work: a cache of chats and media, account sessions, and app settings. You can clear
-this data at any time from the app's settings or by removing the app.
-
-## 4. Permissions
-
-The app may ask for permissions such as contacts, storage, camera, microphone,
-location and notifications. They are used only for the features you choose to use
-(for example, sending a photo or a voice message) and are handled as described in
-section 2.
-
-## 5. Notifications
-
-Like the original client, the app can use Google Firebase Cloud Messaging to
-deliver push notifications. This service is provided by Google and is subject to
-Google's Privacy Policy: https://policies.google.com/privacy
-
-## 6. Children
-
-The app is not intended for children under the minimum age required by Telegram's
-Terms of Service.
-
-## 7. Open source
-
-The app is distributed under the GNU GPL v2 (or later), like the Telegram for
-Android source code it is based on. The source code is available at:
-https://github.com/lochinforex-dev/Telegramini
-
-## 8. Changes to this policy
-
-If this policy changes, the new version will be published at the same address with
-an updated date.
-
-## 9. Contact
-
-Questions about this policy: Telegram — **@DilmurodovLochinbek**
+Privacy Policy — FastMessenger
+Last updated: 29 November 2026
+Full version (Uzbek + English): https://fastmessenger-app.github.io/privacy.html
+FastMessenger ("the app") is an unofficial messaging client built on the open-source code of Telegram for Android (GPL-2.0). It uses the Telegram API and is not made, endorsed or supported by Telegram.
+Developer / contact: LOCHINBEKJON — fastmessengersupport@gmail.com
+1. Messages and account
+Your Telegram account, messages, media, contacts, groups and channels are sent to and stored by Telegram and handled under the Telegram Privacy Policy. The developer does not run servers for messages and does not receive, read, store or sell them. The developer adds no analytics code of its own.
+2. Advertising
+The app shows ads from Google AdMob and the developer's own ads (a small "Reklama" strip and a short video before the private chats section). Google AdMob may collect the device advertising ID, approximate location and device/app-usage data under Google's policies; a consent form is shown where required, and you can reset or disable the advertising ID in your device settings. The list of the developer's own ads is loaded from Google Firebase Realtime Database and GitHub; these requests contain no account information.
+3. Data stored on your device
+Chat cache, sessions and settings are stored locally. Tasks, debts, counters, greeting and invitation texts of the "Kundalik" (Daily) section stay only on your device. Greeting videos and invitations are created on your device and are not uploaded to the developer. Clear this data any time in app settings or by removing the app.
+4. Permissions
+The app may ask for contacts, storage, camera, microphone, location and notifications. They are used only for features you choose to use.
+5. Notifications
+Like the original client, the app can use Google Firebase Cloud Messaging for push notifications (subject to Google's Privacy Policy).
+6. Children
+The app is not intended for children under the minimum age required by Telegram's Terms of Service.
+7. Open source
+Distributed under the GNU GPL v2 (or later), like the Telegram for Android source it is based on. Source code: https://github.com/lochinforex-dev/Telegramini
+8. Changes
+If this policy changes, the new version will be published at the same address with an updated date.
+9. Contact
+Questions: fastmessengersupport@gmail.com
