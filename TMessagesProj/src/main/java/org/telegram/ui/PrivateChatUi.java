@@ -53,7 +53,7 @@ public class PrivateChatUi {
         }
         final Activity activity = parent.getParentActivity();
         if (PrivateChatController.getInstance().hasPassword()) {
-            askPassword(activity, "Maxfiy chatlarni boshqarish uchun parolni kiriting", () -> parent.presentFragment(new PrivateChatsActivity()), null);
+            askUnlock(activity, "Maxfiy chatlarni boshqarish uchun parolni kiriting", () -> parent.presentFragment(new PrivateChatsActivity()));
         } else {
             parent.presentFragment(new PrivateChatsActivity());
         }
@@ -270,10 +270,10 @@ public class PrivateChatUi {
     // ---------- opening a locked chat ----------
 
     public static void requestUnlock(Context context, long dialogId, Runnable onSuccess) {
-        askPassword(context, "Bu chat maxfiy. Ochish uchun parolni kiriting", () -> PrivateAdGate.ensureAdPass(context, () -> {
+        askUnlock(context, "Bu chat maxfiy. Ochish uchun parolni kiriting", () -> PrivateAdGate.ensureAdPass(context, () -> {
             PrivateChatController.getInstance().markUnlocked(dialogId);
             onSuccess.run();
-        }), null);
+        }));
     }
 
     // ---------- dialogs ----------
@@ -308,6 +308,15 @@ public class PrivateChatUi {
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         }
         focus.requestFocus();
+    }
+
+    /** Fingerprint / face first when the phone supports it; the password dialog comes after cancel or too many wrong tries. */
+    private static void askUnlock(Context context, String message, Runnable onSuccess) {
+        if (canUseBiometric()) {
+            askBiometric(context, message, onSuccess);
+        } else {
+            askPassword(context, message, onSuccess, null);
+        }
     }
 
     private static void askPassword(Context context, String message, Runnable onSuccess, String error) {
