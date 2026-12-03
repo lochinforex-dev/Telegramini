@@ -27,6 +27,7 @@ public class AssistantRowCell extends FrameLayout {
     public static final int HEIGHT_DP = 70;
 
     private final Paint dividerPaint = new Paint();
+    private View clickLayer;
 
     private static class AvatarView extends View {
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -69,7 +70,6 @@ public class AssistantRowCell extends FrameLayout {
     public AssistantRowCell(Context context) {
         super(context);
         setWillNotDraw(false);
-        setBackground(Theme.getSelectorDrawable(true));
 
         AvatarView avatar = new AvatarView(context);
         LayoutParams alp = new LayoutParams(dp(54), dp(54), Gravity.LEFT | Gravity.CENTER_VERTICAL);
@@ -104,6 +104,22 @@ public class AssistantRowCell extends FrameLayout {
         addView(sub, slp);
 
         dividerPaint.setColor(Theme.getColor(Theme.key_divider));
+
+        // The chat list marks this row as "not enabled" (so it is not treated as a chat), and a disabled view never gets clicks.
+        // A clickable child on top receives the tap instead, and the list ignores touches that land on a clickable child.
+        clickLayer = new View(context);
+        clickLayer.setClickable(true);
+        clickLayer.setBackground(Theme.getSelectorDrawable(true));
+        addView(clickLayer, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+    }
+
+    @Override
+    public void setOnClickListener(OnClickListener l) {
+        if (clickLayer != null) {
+            clickLayer.setOnClickListener(l);
+        } else {
+            super.setOnClickListener(l);
+        }
     }
 
     @Override
