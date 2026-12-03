@@ -90,7 +90,9 @@ public class AssistantRowCell extends FrameLayout {
         addView(title, tlp);
 
         TextView sub = new TextView(context);
-        sub.setText("PDF, qarz, vazifa. Internetsiz ishlaydi");
+        sub.setText(org.telegram.ui.TaqvimYordamchi.tr("PDF, qarz, vazifa. Internetsiz ishlaydi",
+                "PDF, \u0434\u043e\u043b\u0433\u0438, \u0437\u0430\u0434\u0430\u0447\u0438. \u0420\u0430\u0431\u043e\u0442\u0430\u0435\u0442 \u0431\u0435\u0437 \u0438\u043d\u0442\u0435\u0440\u043d\u0435\u0442\u0430",
+                "PDF, debts, tasks. Works offline"));
         sub.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
         sub.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
         sub.setSingleLine(true);
