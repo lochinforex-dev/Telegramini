@@ -329,6 +329,12 @@ public class CalendarTabActivity extends BaseFragment {
                 ((TaqvimHome) pages[PAGE_HOME]).refresh();
             } else if (index == PAGE_TABRIK || index == PAGE_TAKLIF) {
                 ((TaqvimTabrik) pages[index]).reset();
+            } else if (index == 1) {
+                // the assistant may have added a task: build the list again
+                content.removeView(pages[1]);
+                pages[1] = new TaqvimVazifalar(this, pageContext, textColor, 0xFF2ECC8F, cardColorValue);
+                content.addView(pages[1], new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             } else if (index == PAGE_DEBTS) {
                 // the calculator may have added a debt: build the list again
                 content.removeView(pages[PAGE_DEBTS]);
