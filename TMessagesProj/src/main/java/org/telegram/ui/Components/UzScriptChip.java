@@ -630,7 +630,11 @@ public class UzScriptChip {
             skip = p == '/' || p == '@' || p == '#' || p == '_' || p == ':'
                     || (p == '.' && ws >= 2 && Character.isLetter(e.charAt(ws - 2)));
         }
-        if (skip || e.length() - previous != 1 || !isTypedLatin(typed)
+        // some Uzbek keyboards have one key that types o' or g' (two characters at once)
+        final int inserted = e.length() - previous;
+        final boolean pair = inserted == 2 && word.length() >= 2 && isApostropheChar(typed)
+                && "oOgG".indexOf(word.charAt(word.length() - 2)) >= 0;
+        if (skip || (inserted != 1 && !pair) || !isTypedLatin(typed)
                 || e.getSpans(ws, cursor, ReplacementSpan.class).length > 0) {
             // a paste, a deletion, a cursor jump or a non-Latin letter: only remember the word
             lastWord = word;
@@ -639,9 +643,10 @@ public class UzScriptChip {
             return;
         }
 
-        final String prefix = word.substring(0, word.length() - 1);
+        final int tail = pair ? 2 : 1;
+        final String prefix = word.substring(0, word.length() - tail);
         final String rawPrefix = (ws == lastWordStart && prefix.equals(lastWord)) ? lastRaw : toLatin(prefix);
-        final String raw = rawPrefix + typed;
+        final String raw = rawPrefix + word.substring(word.length() - tail);
         final String converted = UzScript.convert(raw, UzScript.LAT, autoMode == AUTO_NEW ? UzScript.NEW : UzScript.CYR);
         if (!converted.equals(word)) {
             converting = true;
