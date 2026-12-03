@@ -112,7 +112,8 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
             VIEW_TYPE_FORWARD_TO_STORIES_CELL = 21,
             VIEW_TYPE_HEADER_3 = 22,
             VIEW_TYPE_DIALOG_COMMUNITY = 23,
-            VIEW_TYPE_AD_STRIP = 24;
+            VIEW_TYPE_AD_STRIP = 24,
+            VIEW_TYPE_ASSISTANT = 25;
 
     private Context mContext;
     private ArchiveHintCell archiveHintCell;
@@ -131,6 +132,7 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
     private boolean hasHints;
     private boolean hasChatlistHint;
     private int adBannerPosition = -1;
+    private int assistantPosition = -1;
     private static final int AD_STRIP_HEIGHT_DP = 28;
     private int currentAccount;
     private boolean dialogsListFrozen;
@@ -187,6 +189,9 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
 
     public int fixPosition(int position) {
         if (adBannerPosition >= 0 && position > adBannerPosition) {
+            position--;
+        }
+        if (assistantPosition >= 0 && position > assistantPosition) {
             position--;
         }
         if (hasChatlistHint) {
@@ -646,7 +651,7 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
         return viewType != VIEW_TYPE_FLICKER && viewType != VIEW_TYPE_EMPTY && viewType != VIEW_TYPE_DIVIDER &&
                 viewType != VIEW_TYPE_SHADOW && viewType != VIEW_TYPE_HEADER &&
                 viewType != VIEW_TYPE_LAST_EMPTY && viewType != VIEW_TYPE_NEW_CHAT_HINT && viewType != VIEW_TYPE_CONTACTS_FLICKER &&
-                viewType != VIEW_TYPE_REQUIREMENTS && viewType != VIEW_TYPE_REQUIRED_EMPTY && viewType != VIEW_TYPE_STORIES && viewType != VIEW_TYPE_ARCHIVE_FULLSCREEN && viewType != VIEW_TYPE_GRAY_SECTION && viewType != VIEW_TYPE_AD_STRIP;
+                viewType != VIEW_TYPE_REQUIREMENTS && viewType != VIEW_TYPE_REQUIRED_EMPTY && viewType != VIEW_TYPE_STORIES && viewType != VIEW_TYPE_ARCHIVE_FULLSCREEN && viewType != VIEW_TYPE_GRAY_SECTION && viewType != VIEW_TYPE_AD_STRIP && viewType != VIEW_TYPE_ASSISTANT;
     }
 
     private static final int SLOT_SHADOW_BACKGROUND = 101;
@@ -885,6 +890,14 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
                 break;
             case VIEW_TYPE_AD_STRIP:
                 view = new org.telegram.ui.Cells.AdStripCell(mContext);
+                break;
+            case VIEW_TYPE_ASSISTANT:
+                view = new org.telegram.ui.Cells.AssistantRowCell(mContext);
+                view.setOnClickListener(assistantClick -> {
+                    if (parentFragment != null) {
+                        parentFragment.presentFragment(new org.telegram.ui.YordamchiActivity());
+                    }
+                });
                 break;
             case VIEW_TYPE_STORIES: {
                 view = new View(mContext) {
@@ -1217,6 +1230,9 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
             }
             case VIEW_TYPE_AD_STRIP: {
                 ((org.telegram.ui.Cells.AdStripCell) holder.itemView).update();
+                break;
+            }
+            case VIEW_TYPE_ASSISTANT: {
                 break;
             }
             case VIEW_TYPE_FOLDER_UPDATE_HINT: {
@@ -1578,6 +1594,8 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
                         dialogsHeight += cellHeight;
                     } else if (itemInternals.get(i).viewType == VIEW_TYPE_AD_STRIP) {
                         dialogsHeight += AndroidUtilities.dp(adStripHeightDp());
+                    } else if (itemInternals.get(i).viewType == VIEW_TYPE_ASSISTANT) {
+                        dialogsHeight += AndroidUtilities.dp(org.telegram.ui.Cells.AssistantRowCell.HEIGHT_DP);
                     }
                 }
                 dialogsHeight += size - 1;
@@ -1681,6 +1699,7 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
 
         itemInternals.clear();
         adBannerPosition = -1;
+        assistantPosition = -1;
         updateHasHints();
 
         MessagesController messagesController = MessagesController.getInstance(currentAccount);
@@ -1851,10 +1870,18 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
             final boolean showAdStrip = shouldShowAdStrip(filter) && !array.isEmpty();
             final boolean firstIsArchive = showAdStrip && (array.get(0).isFolder || array.get(0) instanceof TLRPC.TL_dialogFolder || DialogObject.isFolderDialogId(array.get(0).id));
             final int adStripIndex = firstIsArchive ? 1 : 0;
+            // "Fast yordamchi" row: always on the main "All" list, right below the ad strip (if any)
+            final boolean showAssistant = shouldShowAssistant(filter) && !array.isEmpty();
+            final boolean firstIsArchive2 = showAssistant && (array.get(0).isFolder || array.get(0) instanceof TLRPC.TL_dialogFolder || DialogObject.isFolderDialogId(array.get(0).id));
+            final int assistantIndex = firstIsArchive2 ? 1 : 0;
             for (int k = 0; k < array.size(); k++) {
                 if (showAdStrip && k == adStripIndex) {
                     itemInternals.add(new ItemInternal(VIEW_TYPE_AD_STRIP));
                     adBannerPosition = itemInternals.size() - 1;
+                }
+                if (showAssistant && k == assistantIndex) {
+                    itemInternals.add(new ItemInternal(VIEW_TYPE_ASSISTANT));
+                    assistantPosition = itemInternals.size() - 1;
                 }
                 if (org.telegram.messenger.PrivateChatController.getInstance().isLocked(array.get(k).id)) {
                     // "Maxfiy chat": not shown in the normal lists at all.
@@ -1925,6 +1952,19 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
                 && (org.telegram.messenger.AdBannerController.getInstance().hasAds() || org.telegram.messenger.AdMobHelper.isStripLoaded());
     }
 
+    private boolean shouldShowAssistant(MessagesController.DialogFilter filter) {
+        return folderId == 0
+                && dialogsType == DialogsActivity.DIALOGS_TYPE_DEFAULT
+                && (filter == null || filter.isDefault())
+                && !isOnlySelect
+                && requestPeerType == null
+                && !collapsedView
+                && !isTransitionSupport
+                && !hasHints
+                && parentFragment != null
+                && !parentFragment.isArchive();
+    }
+
     private int adStripHeightDp() {
         if (!org.telegram.messenger.AdBannerController.getInstance().hasAds() && org.telegram.messenger.AdMobHelper.isStripLoaded()) {
             return org.telegram.messenger.AdMobHelper.stripHeightDp();
@@ -1970,6 +2010,9 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
         }
         if (itemInternals.get(position).viewType == VIEW_TYPE_AD_STRIP) {
             return AndroidUtilities.dp(adStripHeightDp()) + 1;
+        }
+        if (itemInternals.get(position).viewType == VIEW_TYPE_ASSISTANT) {
+            return AndroidUtilities.dp(org.telegram.ui.Cells.AssistantRowCell.HEIGHT_DP) + 1;
         }
         return 0;
     }
