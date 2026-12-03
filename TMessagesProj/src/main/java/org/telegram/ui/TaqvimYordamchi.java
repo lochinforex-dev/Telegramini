@@ -112,13 +112,13 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
         chips.setOrientation(LinearLayout.HORIZONTAL);
         chips.setPadding(dp(10), dp(6), dp(10), dp(6));
         chipsScroll.addView(chips, new HorizontalScrollView.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        addChip(chips, "Rasm \u2192 PDF", () -> startPick(REQ_IMAGES));
-        addChip(chips, "PDF \u2192 Rasm", () -> startPick(REQ_PDF_TO_IMAGES));
-        addChip(chips, "PDF birlashtirish", () -> startPick(REQ_MERGE));
+        addChip(chips, tr("Rasm \u2192 PDF", "\u0424\u043e\u0442\u043e \u2192 PDF", "Image \u2192 PDF"), () -> startPick(REQ_IMAGES));
+        addChip(chips, tr("PDF \u2192 Rasm", "PDF \u2192 \u0424\u043e\u0442\u043e", "PDF \u2192 Image"), () -> startPick(REQ_PDF_TO_IMAGES));
+        addChip(chips, tr("PDF birlashtirish", "\u041e\u0431\u044a\u0435\u0434\u0438\u043d\u0438\u0442\u044c PDF", "Merge PDF"), () -> startPick(REQ_MERGE));
         addChip(chips, "Word \u2192 PDF", () -> startPick(REQ_DOCX));
-        addChip(chips, "Vazifalar", () -> runText("vazifalar"));
-        addChip(chips, "Qarzlar", () -> runText("qarzlar"));
-        addChip(chips, "Xarajatlar", () -> runText("xarajatlar"));
+        addChip(chips, tr("Vazifalar", "\u0417\u0430\u0434\u0430\u0447\u0438", "Tasks"), () -> runText(tr("vazifalar", "\u0437\u0430\u0434\u0430\u0447\u0438", "tasks")));
+        addChip(chips, tr("Qarzlar", "\u0414\u043e\u043b\u0433\u0438", "Debts"), () -> runText(tr("qarzlar", "\u0434\u043e\u043b\u0433\u0438", "debts")));
+        addChip(chips, tr("Xarajatlar", "\u0420\u0430\u0441\u0445\u043e\u0434\u044b", "Expenses"), () -> runText(tr("xarajatlar", "\u0440\u0430\u0441\u0445\u043e\u0434\u044b", "expenses")));
         column.addView(chipsScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // input row
@@ -128,7 +128,7 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
         inputRow.setPadding(dp(10), dp(4), dp(10), dp(10));
 
         input = new EditText(context);
-        input.setHint("Yozing: vazifa, qarz, xarajat...");
+        input.setHint(tr("Yozing: vazifa, qarz, xarajat...", "\u041f\u0438\u0448\u0438\u0442\u0435: \u0437\u0430\u0434\u0430\u0447\u0430, \u0434\u043e\u043b\u0433, \u0440\u0430\u0441\u0445\u043e\u0434...", "Type: task, debt, expense..."));
         input.setHintTextColor(withAlpha(textColor, 0x80));
         input.setTextColor(textColor);
         input.setTextSize(15);
@@ -142,7 +142,7 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
         inputRow.addView(input, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView send = new TextView(context);
-        send.setText("Yuborish");
+        send.setText(tr("Yuborish", "\u041e\u0442\u043f\u0440\u0430\u0432\u0438\u0442\u044c", "Send"));
         send.setTextColor(Color.WHITE);
         send.setTextSize(14);
         send.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
@@ -158,13 +158,85 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
         inputRow.addView(send, sendLp);
         column.addView(inputRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        addMessage("Salom! Men FastMessenger Helperman. Hammasi telefoningizning o'zida, internetsiz ishlaydi.\n\n"
-                + "Pastdagi tugmalardan birini tanlang, yoki yozing:\n"
-                + "\u2022 vazifa Dori ichish\n"
-                + "\u2022 qarz Ali 50000  (Ali menga qarz)\n"
-                + "\u2022 qarz Ali 50000 men  (men Aliga qarzdorman)\n"
-                + "\u2022 xarajat 25000 non\n"
-                + "\u2022 yordam", false, null, null);
+        addMessage(tr("Salom! Men FastMessenger Helperman. Hammasi telefoningizning o'zida, internetsiz ishlaydi.", "\u041f\u0440\u0438\u0432\u0435\u0442! \u042f FastMessenger Helper. \u0412\u0441\u0451 \u0440\u0430\u0431\u043e\u0442\u0430\u0435\u0442 \u043d\u0430 \u0432\u0430\u0448\u0435\u043c \u0442\u0435\u043b\u0435\u0444\u043e\u043d\u0435, \u0431\u0435\u0437 \u0438\u043d\u0442\u0435\u0440\u043d\u0435\u0442\u0430.", "Hi! I'm FastMessenger Helper. Everything works on your phone, no internet needed.")
+                + "\n\n"
+                + tr("Pastdagi tugmalardan birini tanlang, yoki yozing:", "\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u043a\u043d\u043e\u043f\u043a\u0443 \u0432\u043d\u0438\u0437\u0443 \u0438\u043b\u0438 \u043d\u0430\u043f\u0438\u0448\u0438\u0442\u0435:", "Pick a button below, or type:")
+                + "\n\u2022 " + tr("vazifa Dori ichish", "\u0437\u0430\u0434\u0430\u0447\u0430 \u0412\u044b\u043f\u0438\u0442\u044c \u043b\u0435\u043a\u0430\u0440\u0441\u0442\u0432\u043e", "task Buy bread")
+                + "\n\u2022 " + tr("qarz Ali 50000  (Ali menga qarz)", "\u0434\u043e\u043b\u0433 \u0410\u043b\u0438 50000  (\u0410\u043b\u0438 \u0434\u043e\u043b\u0436\u0435\u043d \u043c\u043d\u0435)", "debt Ali 50000  (Ali owes me)")
+                + "\n\u2022 " + tr("qarz Ali 50000 men  (men Aliga qarzdorman)", "\u0434\u043e\u043b\u0433 \u0410\u043b\u0438 50000 \u044f  (\u044f \u0434\u043e\u043b\u0436\u0435\u043d \u0410\u043b\u0438)", "debt Ali 50000 me  (I owe Ali)")
+                + "\n\u2022 " + tr("xarajat 25000 non", "\u0440\u0430\u0441\u0445\u043e\u0434 25000 \u0445\u043b\u0435\u0431", "expense 25000 bread")
+                + "\n\u2022 " + tr("yordam", "\u043f\u043e\u043c\u043e\u0449\u044c", "help"), false, null, null);
+    }
+
+
+    /* ---------------- language (uz / ru / en) ---------------- */
+
+    private static int langIdx() {
+        try {
+            String l = org.telegram.messenger.LocaleController.getInstance().getCurrentLocale().getLanguage();
+            if ("uz".equals(l)) {
+                return 0;
+            }
+            if ("ru".equals(l) || "kk".equals(l) || "ky".equals(l) || "tg".equals(l) || "uk".equals(l) || "be".equals(l)) {
+                return 1;
+            }
+        } catch (Throwable ignore) {
+        }
+        return 2;
+    }
+
+    /** Picks the text for the app language: Uzbek, Russian (also kk/ky/tg/uk/be), English for everything else. */
+    public static String tr(String uz, String ru, String en) {
+        int i = langIdx();
+        return i == 0 ? uz : i == 1 ? ru : en;
+    }
+
+    private static String cur() {
+        return tr("so'm", "\u0441\u0443\u043c", "UZS");
+    }
+
+    private static String ready() {
+        return tr("Tayyor: ", "\u0413\u043e\u0442\u043e\u0432\u043e: ", "Done: ");
+    }
+
+    private static String pagesWord() {
+        return tr(" sahifa, ", " \u0441\u0442\u0440., ", " pages, ");
+    }
+
+    private static boolean isThousand(String w) {
+        return w.equals("ming") || w.equals("thousand") || w.equals("\u0442\u044b\u0441") || w.equals("\u0442\u044b\u0441\u044f\u0447") || w.equals("\u0442\u044b\u0441\u044f\u0447\u0438") || w.equals("\u0442\u044b\u0441\u044f\u0447\u0430");
+    }
+
+    private static boolean isMillion(String w) {
+        return w.equals("mln") || w.equals("million") || w.equals("\u043c\u043b\u043d") || w.equals("\u043c\u0438\u043b\u043b\u0438\u043e\u043d") || w.equals("\u043c\u0438\u043b\u043b\u0438\u043e\u043d\u0430") || w.equals("\u043c\u0438\u043b\u043b\u0438\u043e\u043d\u043e\u0432");
+    }
+
+    private static boolean isDollar(String w) {
+        return w.equals("$") || w.equals("usd") || w.equals("dollar") || w.equals("dollars") || w.equals("\u0434\u043e\u043b\u043b\u0430\u0440") || w.equals("\u0434\u043e\u043b\u043b\u0430\u0440\u043e\u0432") || w.equals("\u0434\u043e\u043b\u043b");
+    }
+
+    private static boolean isMe(String w) {
+        return w.equals("men") || w.equals("qarzdorman") || w.equals("oldim") || w.equals("me") || w.equals("i") || w.equals("owe")
+                || w.equals("\u044f") || w.equals("\u0434\u043e\u043b\u0436\u0435\u043d") || w.equals("\u043c\u043d\u0435");
+    }
+
+    private static String canon(String cmd) {
+        switch (cmd) {
+            case "vazifa": case "task": case "todo": case "\u0437\u0430\u0434\u0430\u0447\u0430": case "\u0434\u0435\u043b\u043e":
+                return "task";
+            case "vazifalar": case "tasks": case "\u0437\u0430\u0434\u0430\u0447\u0438": case "\u0434\u0435\u043b\u0430":
+                return "tasks";
+            case "qarz": case "debt": case "\u0434\u043e\u043b\u0433":
+                return "debt";
+            case "qarzlar": case "debts": case "\u0434\u043e\u043b\u0433\u0438":
+                return "debts";
+            case "xarajat": case "expense": case "\u0440\u0430\u0441\u0445\u043e\u0434": case "\u0442\u0440\u0430\u0442\u0430":
+                return "exp";
+            case "xarajatlar": case "expenses": case "\u0440\u0430\u0441\u0445\u043e\u0434\u044b": case "\u0442\u0440\u0430\u0442\u044b":
+                return "exps";
+            default:
+                return "help";
+        }
     }
 
     /* ---------------- lifecycle ---------------- */
@@ -317,7 +389,7 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
     private void sayWithShare(String text, ArrayList<File> files, String mime) {
         AndroidUtilities.runOnUIThread(() -> {
             clearStatus();
-            addMessage(text, false, "Ulashish / saqlash", () -> shareFiles(files, mime));
+            addMessage(text, false, tr("Ulashish / saqlash", "\u041f\u043e\u0434\u0435\u043b\u0438\u0442\u044c\u0441\u044f / \u0441\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u044c", "Share / save"), () -> shareFiles(files, mime));
             busy = false;
         });
     }
@@ -344,44 +416,39 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
         int sp = low.indexOf(' ');
         String cmd = sp < 0 ? low : low.substring(0, sp);
         String rest = sp < 0 ? "" : s.substring(sp + 1).trim();
-        switch (cmd) {
-            case "vazifa":
+        switch (canon(cmd)) {
+            case "task":
                 if (rest.isEmpty()) {
-                    addMessage("Vazifa matnini yozing. Masalan: vazifa Dori ichish", false, null, null);
+                    addMessage(tr("Vazifa matnini yozing. Masalan: vazifa Dori ichish", "\u041d\u0430\u043f\u0438\u0448\u0438\u0442\u0435 \u0442\u0435\u043a\u0441\u0442 \u0437\u0430\u0434\u0430\u0447\u0438. \u041d\u0430\u043f\u0440\u0438\u043c\u0435\u0440: \u0437\u0430\u0434\u0430\u0447\u0430 \u0412\u044b\u043f\u0438\u0442\u044c \u043b\u0435\u043a\u0430\u0440\u0441\u0442\u0432\u043e", "Write the task text. For example: task Buy bread"), false, null, null);
                 } else {
                     addMessage(addTask(rest), false, null, null);
                 }
                 break;
-            case "vazifalar":
+            case "tasks":
                 addMessage(listTasks(), false, null, null);
                 break;
-            case "qarz":
+            case "debt":
                 if (rest.isEmpty()) {
-                    addMessage("Masalan: qarz Ali 50000  (Ali menga qarz)\nyoki: qarz Ali 50000 men  (men Aliga qarzdorman)\n$ yoki usd yozsangiz dollar bo'ladi.", false, null, null);
+                    addMessage(tr("Masalan: qarz Ali 50000  (Ali menga qarz)\nyoki: qarz Ali 50000 men  (men Aliga qarzdorman)\n$ yoki usd yozsangiz dollar bo'ladi.", "\u041d\u0430\u043f\u0440\u0438\u043c\u0435\u0440: \u0434\u043e\u043b\u0433 \u0410\u043b\u0438 50000  (\u0410\u043b\u0438 \u0434\u043e\u043b\u0436\u0435\u043d \u043c\u043d\u0435)\n\u0438\u043b\u0438: \u0434\u043e\u043b\u0433 \u0410\u043b\u0438 50000 \u044f  (\u044f \u0434\u043e\u043b\u0436\u0435\u043d \u0410\u043b\u0438)\n\u0415\u0441\u043b\u0438 \u0434\u043e\u0431\u0430\u0432\u0438\u0442\u044c $ \u0438\u043b\u0438 usd, \u0441\u0443\u043c\u043c\u0430 \u0431\u0443\u0434\u0435\u0442 \u0432 \u0434\u043e\u043b\u043b\u0430\u0440\u0430\u0445.", "For example: debt Ali 50000  (Ali owes me)\nor: debt Ali 50000 me  (I owe Ali)\nAdd $ or usd for dollars."), false, null, null);
                 } else {
                     addMessage(addDebt(rest), false, null, null);
                 }
                 break;
-            case "qarzlar":
+            case "debts":
                 addMessage(listDebts(), false, null, null);
                 break;
-            case "xarajat":
+            case "exp":
                 if (rest.isEmpty()) {
-                    addMessage("Masalan: xarajat 25000 non", false, null, null);
+                    addMessage(tr("Masalan: xarajat 25000 non", "\u041d\u0430\u043f\u0440\u0438\u043c\u0435\u0440: \u0440\u0430\u0441\u0445\u043e\u0434 25000 \u0445\u043b\u0435\u0431", "For example: expense 25000 bread"), false, null, null);
                 } else {
                     addMessage(addExpense(rest), false, null, null);
                 }
                 break;
-            case "xarajatlar":
+            case "exps":
                 addMessage(listExpenses(), false, null, null);
                 break;
             default:
-                addMessage("Buyruqlar:\n"
-                        + "\u2022 vazifa <matn>\n"
-                        + "\u2022 qarz <ism> <summa> [men] [$]\n"
-                        + "\u2022 xarajat <summa> <izoh>\n"
-                        + "\u2022 vazifalar, qarzlar, xarajatlar: ro'yxat\n\n"
-                        + "PDF ishlari uchun pastdagi tugmalardan foydalaning.", false, null, null);
+                addMessage(tr("Buyruqlar:\n\u2022 vazifa <matn>\n\u2022 qarz <ism> <summa> [men] [$]\n\u2022 xarajat <summa> <izoh>\n\u2022 vazifalar, qarzlar, xarajatlar: ro'yxat\n\nPDF ishlari uchun pastdagi tugmalardan foydalaning.", "\u041a\u043e\u043c\u0430\u043d\u0434\u044b:\n\u2022 \u0437\u0430\u0434\u0430\u0447\u0430 <\u0442\u0435\u043a\u0441\u0442>\n\u2022 \u0434\u043e\u043b\u0433 <\u0438\u043c\u044f> <\u0441\u0443\u043c\u043c\u0430> [\u044f] [$]\n\u2022 \u0440\u0430\u0441\u0445\u043e\u0434 <\u0441\u0443\u043c\u043c\u0430> <\u0437\u0430\u043c\u0435\u0442\u043a\u0430>\n\u2022 \u0437\u0430\u0434\u0430\u0447\u0438, \u0434\u043e\u043b\u0433\u0438, \u0440\u0430\u0441\u0445\u043e\u0434\u044b: \u0441\u043f\u0438\u0441\u043a\u0438\n\n\u0414\u043b\u044f \u0440\u0430\u0431\u043e\u0442\u044b \u0441 PDF \u0438\u0441\u043f\u043e\u043b\u044c\u0437\u0443\u0439\u0442\u0435 \u043a\u043d\u043e\u043f\u043a\u0438 \u0432\u043d\u0438\u0437\u0443.", "Commands:\n\u2022 task <text>\n\u2022 debt <name> <amount> [me] [$]\n\u2022 expense <amount> <note>\n\u2022 tasks, debts, expenses: lists\n\nFor PDF work, use the buttons below."), false, null, null);
                 break;
         }
     }
@@ -430,7 +497,7 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
             SharedPreferences p = getContext().getSharedPreferences("taqvim_daily", Context.MODE_PRIVATE);
             JSONArray array = new JSONArray(p.getString("tasks", "[]"));
             if (array.length() >= 100) {
-                return "Vazifalar to'lgan (eng ko'pi 100 ta). Avval ba'zilarini o'chiring.";
+                return tr("Vazifalar to'lgan (eng ko'pi 100 ta). Avval ba'zilarini o'chiring.", "\u0421\u043f\u0438\u0441\u043e\u043a \u0437\u0430\u0434\u0430\u0447 \u0437\u0430\u043f\u043e\u043b\u043d\u0435\u043d (\u043c\u0430\u043a\u0441\u0438\u043c\u0443\u043c 100). \u0421\u043d\u0430\u0447\u0430\u043b\u0430 \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u043d\u0435\u043a\u043e\u0442\u043e\u0440\u044b\u0435.", "Task list is full (max 100). Delete some first.");
             }
             if (text.length() > 120) {
                 text = text.substring(0, 120);
@@ -441,9 +508,9 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
             o.put("created", todayKey());
             array.put(o);
             p.edit().putString("tasks", array.toString()).apply();
-            return "Vazifa qo'shildi: " + text + "\nUni Kundalik \u2192 Vazifalar bo'limida ko'rasiz.";
+            return tr("Vazifa qo'shildi: ", "\u0417\u0430\u0434\u0430\u0447\u0430 \u0434\u043e\u0431\u0430\u0432\u043b\u0435\u043d\u0430: ", "Task added: ") + text + "\n" + tr("Uni Kundalik \u2192 Vazifalar bo'limida ko'rasiz.", "\u0415\u0451 \u043c\u043e\u0436\u043d\u043e \u0443\u0432\u0438\u0434\u0435\u0442\u044c \u0432 \u0440\u0430\u0437\u0434\u0435\u043b\u0435 \u0414\u043d\u0435\u0432\u043d\u0438\u043a \u2192 \u0417\u0430\u0434\u0430\u0447\u0438.", "You can see it in Kundalik \u2192 Vazifalar (tasks).");
         } catch (Exception e) {
-            return "Vazifa saqlanmadi, qayta urinib ko'ring.";
+            return tr("Vazifa saqlanmadi, qayta urinib ko'ring.", "\u0417\u0430\u0434\u0430\u0447\u0430 \u043d\u0435 \u0441\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u0430, \u043f\u043e\u043f\u0440\u043e\u0431\u0443\u0439\u0442\u0435 \u0435\u0449\u0451 \u0440\u0430\u0437.", "Task was not saved, please try again.");
         }
     }
 
@@ -452,11 +519,11 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
             SharedPreferences p = getContext().getSharedPreferences("taqvim_daily", Context.MODE_PRIVATE);
             JSONArray array = new JSONArray(p.getString("tasks", "[]"));
             if (array.length() == 0) {
-                return "Hali vazifa yo'q. Masalan yozing: vazifa Dori ichish";
+                return tr("Hali vazifa yo'q. Masalan yozing: vazifa Dori ichish", "\u0417\u0430\u0434\u0430\u0447 \u043f\u043e\u043a\u0430 \u043d\u0435\u0442. \u041d\u0430\u043f\u0440\u0438\u043c\u0435\u0440: \u0437\u0430\u0434\u0430\u0447\u0430 \u0412\u044b\u043f\u0438\u0442\u044c \u043b\u0435\u043a\u0430\u0440\u0441\u0442\u0432\u043e", "No tasks yet. For example: task Buy bread");
             }
             JSONObject marks = new JSONObject(p.getString("marks", "{}"));
             JSONObject today = marks.optJSONObject(String.valueOf(todayKey()));
-            StringBuilder sb = new StringBuilder("Vazifalar:\n");
+            StringBuilder sb = new StringBuilder(tr("Vazifalar:", "\u0417\u0430\u0434\u0430\u0447\u0438:", "Tasks:") + "\n");
             int shown = Math.min(array.length(), 20);
             for (int i = 0; i < shown; i++) {
                 JSONObject o = array.getJSONObject(i);
@@ -464,11 +531,11 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
                 sb.append(mark == 1 ? "\u2705 " : "\u2B1C ").append(o.optString("text")).append('\n');
             }
             if (array.length() > shown) {
-                sb.append("... va yana ").append(array.length() - shown).append(" ta");
+                sb.append(tr("... va yana ", "... \u0438 \u0435\u0449\u0451 ", "... and ")).append(array.length() - shown).append(tr(" ta", "", " more"));
             }
             return sb.toString().trim();
         } catch (Exception e) {
-            return "Vazifalarni o'qib bo'lmadi.";
+            return tr("Vazifalarni o'qib bo'lmadi.", "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u0440\u043e\u0447\u0438\u0442\u0430\u0442\u044c \u0437\u0430\u0434\u0430\u0447\u0438.", "Could not read tasks.");
         }
     }
 
@@ -485,7 +552,7 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
             }
         }
         if (numIndex <= 0 || amount <= 0) {
-            return "Ism va summani yozing. Masalan: qarz Ali 50000";
+            return tr("Ism va summani yozing. Masalan: qarz Ali 50000", "\u041d\u0430\u043f\u0438\u0448\u0438\u0442\u0435 \u0438\u043c\u044f \u0438 \u0441\u0443\u043c\u043c\u0443. \u041d\u0430\u043f\u0440\u0438\u043c\u0435\u0440: \u0434\u043e\u043b\u0433 \u0410\u043b\u0438 50000", "Write a name and an amount. For example: debt Ali 50000");
         }
         StringBuilder who = new StringBuilder();
         for (int i = 0; i < numIndex; i++) {
@@ -498,18 +565,18 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
         int dir = 1;
         for (int i = numIndex + 1; i < tok.length; i++) {
             String w = tok[i].toLowerCase(Locale.ROOT);
-            if (w.equals("ming")) {
+            if (isThousand(w)) {
                 amount *= 1000L;
-            } else if (w.equals("mln") || w.equals("million")) {
+            } else if (isMillion(w)) {
                 amount *= 1000000L;
-            } else if (w.equals("$") || w.equals("usd") || w.equals("dollar")) {
+            } else if (isDollar(w)) {
                 cur = "USD";
-            } else if (w.equals("men") || w.equals("qarzdorman") || w.equals("oldim")) {
+            } else if (isMe(w)) {
                 dir = -1;
             }
         }
         if (amount > 999999999999L) {
-            return "Summa juda katta.";
+            return tr("Summa juda katta.", "\u0421\u0443\u043c\u043c\u0430 \u0441\u043b\u0438\u0448\u043a\u043e\u043c \u0431\u043e\u043b\u044c\u0448\u0430\u044f.", "The amount is too large.");
         }
         String name = who.toString();
         if (name.length() > 60) {
@@ -519,7 +586,7 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
             SharedPreferences p = getContext().getSharedPreferences("taqvim_debts", Context.MODE_PRIVATE);
             JSONArray array = new JSONArray(p.getString("list", "[]"));
             if (array.length() >= 300) {
-                return "Qarzlar to'lgan (eng ko'pi 300 ta).";
+                return tr("Qarzlar to'lgan (eng ko'pi 300 ta).", "\u0421\u043f\u0438\u0441\u043e\u043a \u0434\u043e\u043b\u0433\u043e\u0432 \u0437\u0430\u043f\u043e\u043b\u043d\u0435\u043d (\u043c\u0430\u043a\u0441\u0438\u043c\u0443\u043c 300).", "Debt list is full (max 300).");
             }
             JSONObject o = new JSONObject();
             o.put("id", String.valueOf(System.nanoTime()));
@@ -531,11 +598,14 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
             o.put("paid", false);
             array.put(o);
             p.edit().putString("list", array.toString()).apply();
-            String sum = "USD".equals(cur) ? "$" + grouped(amount) : grouped(amount) + " so'm";
-            return (dir > 0 ? name + " sizga qarz: " : "Siz " + name + "ga qarzdorsiz: ") + sum
-                    + "\nMuddatni Kundalik \u2192 Qarzlar bo'limida qo'yishingiz mumkin.";
+            String sum = "USD".equals(cur) ? "$" + grouped(amount) : grouped(amount) + " " + cur();
+            String head = dir > 0
+                    ? tr(name + " sizga qarz: ", name + " \u0434\u043e\u043b\u0436\u0435\u043d \u0432\u0430\u043c: ", name + " owes you: ")
+                    : tr("Siz " + name + "ga qarzdorsiz: ", "\u0412\u044b \u0434\u043e\u043b\u0436\u043d\u044b " + name + ": ", "You owe " + name + ": ");
+            return head + sum + "\n"
+                    + tr("Muddatni Kundalik \u2192 Qarzlar bo'limida qo'yishingiz mumkin.", "\u0421\u0440\u043e\u043a \u043c\u043e\u0436\u043d\u043e \u0437\u0430\u0434\u0430\u0442\u044c \u0432 \u0440\u0430\u0437\u0434\u0435\u043b\u0435 \u0414\u043d\u0435\u0432\u043d\u0438\u043a \u2192 \u0414\u043e\u043b\u0433\u0438.", "You can set a due date in Kundalik \u2192 Qarzlar (debts).");
         } catch (Exception e) {
-            return "Qarz saqlanmadi, qayta urinib ko'ring.";
+            return tr("Qarz saqlanmadi, qayta urinib ko'ring.", "\u0414\u043e\u043b\u0433 \u043d\u0435 \u0441\u043e\u0445\u0440\u0430\u043d\u0451\u043d, \u043f\u043e\u043f\u0440\u043e\u0431\u0443\u0439\u0442\u0435 \u0435\u0449\u0451 \u0440\u0430\u0437.", "Debt was not saved, please try again.");
         }
     }
 
@@ -565,17 +635,17 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
                 }
                 if (count <= 15) {
                     sb.append(dir > 0 ? "\u2B06 " : "\u2B07 ").append(o.optString("who")).append(": ")
-                            .append(usd ? "$" + grouped(amount) : grouped(amount) + " so'm").append('\n');
+                            .append(usd ? "$" + grouped(amount) : grouped(amount) + " " + cur()).append('\n');
                 }
             }
             if (count == 0) {
-                return "To'lanmagan qarz yo'q.";
+                return tr("To'lanmagan qarz yo'q.", "\u041d\u0435\u043e\u043f\u043b\u0430\u0447\u0435\u043d\u043d\u044b\u0445 \u0434\u043e\u043b\u0433\u043e\u0432 \u043d\u0435\u0442.", "No unpaid debts.");
             }
-            String head = "Qarzlar (\u2B06 menga, \u2B07 men):\n";
-            String tail = "\nJami so'mda: menga " + grouped(owedToMe) + ", men " + grouped(iOwe);
-            return head + sb.toString().trim() + (count > 15 ? "\n... va yana " + (count - 15) + " ta" : "") + tail;
+            String head = tr("Qarzlar (\u2b06 menga, \u2b07 men):", "\u0414\u043e\u043b\u0433\u0438 (\u2b06 \u043c\u043d\u0435, \u2b07 \u044f):", "Debts (\u2b06 owed to me, \u2b07 I owe):") + "\n";
+            String tail = "\n" + tr("Jami so'mda: menga ", "\u0418\u0442\u043e\u0433\u043e \u0432 \u0441\u0443\u043c\u0430\u0445: \u043c\u043d\u0435 ", "Total in UZS: owed to me ") + grouped(owedToMe) + tr(", men ", ", \u044f ", ", I owe ") + grouped(iOwe);
+            return head + sb.toString().trim() + (count > 15 ? "\n" + tr("... va yana ", "... \u0438 \u0435\u0449\u0451 ", "... and ") + (count - 15) + tr(" ta", "", " more") : "") + tail;
         } catch (Exception e) {
-            return "Qarzlarni o'qib bo'lmadi.";
+            return tr("Qarzlarni o'qib bo'lmadi.", "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u0440\u043e\u0447\u0438\u0442\u0430\u0442\u044c \u0434\u043e\u043b\u0433\u0438.", "Could not read debts.");
         }
     }
 
@@ -592,7 +662,7 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
             }
         }
         if (numIndex < 0 || amount <= 0) {
-            return "Summani yozing. Masalan: xarajat 25000 non";
+            return tr("Summani yozing. Masalan: xarajat 25000 non", "\u041d\u0430\u043f\u0438\u0448\u0438\u0442\u0435 \u0441\u0443\u043c\u043c\u0443. \u041d\u0430\u043f\u0440\u0438\u043c\u0435\u0440: \u0440\u0430\u0441\u0445\u043e\u0434 25000 \u0445\u043b\u0435\u0431", "Write an amount. For example: expense 25000 bread");
         }
         StringBuilder note = new StringBuilder();
         for (int i = 0; i < tok.length; i++) {
@@ -600,11 +670,11 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
                 continue;
             }
             String w = tok[i].toLowerCase(Locale.ROOT);
-            if (i == numIndex + 1 && w.equals("ming")) {
+            if (i == numIndex + 1 && isThousand(w)) {
                 amount *= 1000L;
                 continue;
             }
-            if (i == numIndex + 1 && (w.equals("mln") || w.equals("million"))) {
+            if (i == numIndex + 1 && isMillion(w)) {
                 amount *= 1000000L;
                 continue;
             }
@@ -630,9 +700,9 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
             o.put("n", n.length() > 60 ? n.substring(0, 60) : n);
             trimmed.put(o);
             p.edit().putString("exp", trimmed.toString()).apply();
-            return "Xarajat yozildi: " + grouped(amount) + " so'm" + (n.isEmpty() ? "" : " (" + n + ")");
+            return tr("Xarajat yozildi: ", "\u0420\u0430\u0441\u0445\u043e\u0434 \u0437\u0430\u043f\u0438\u0441\u0430\u043d: ", "Expense saved: ") + grouped(amount) + " " + cur() + (n.isEmpty() ? "" : " (" + n + ")");
         } catch (Exception e) {
-            return "Xarajat saqlanmadi, qayta urinib ko'ring.";
+            return tr("Xarajat saqlanmadi, qayta urinib ko'ring.", "\u0420\u0430\u0441\u0445\u043e\u0434 \u043d\u0435 \u0441\u043e\u0445\u0440\u0430\u043d\u0451\u043d, \u043f\u043e\u043f\u0440\u043e\u0431\u0443\u0439\u0442\u0435 \u0435\u0449\u0451 \u0440\u0430\u0437.", "Expense was not saved, please try again.");
         }
     }
 
@@ -641,7 +711,7 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
             SharedPreferences p = getContext().getSharedPreferences("taqvim_yordamchi", Context.MODE_PRIVATE);
             JSONArray array = new JSONArray(p.getString("exp", "[]"));
             if (array.length() == 0) {
-                return "Hali xarajat yo'q. Masalan yozing: xarajat 25000 non";
+                return tr("Hali xarajat yo'q. Masalan yozing: xarajat 25000 non", "\u0420\u0430\u0441\u0445\u043e\u0434\u043e\u0432 \u043f\u043e\u043a\u0430 \u043d\u0435\u0442. \u041d\u0430\u043f\u0440\u0438\u043c\u0435\u0440: \u0440\u0430\u0441\u0445\u043e\u0434 25000 \u0445\u043b\u0435\u0431", "No expenses yet. For example: expense 25000 bread");
             }
             Calendar now = Calendar.getInstance();
             Calendar startDay = (Calendar) now.clone();
@@ -665,8 +735,8 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
                 }
             }
             StringBuilder sb = new StringBuilder();
-            sb.append("Bugun: ").append(grouped(today)).append(" so'm\n");
-            sb.append("Shu oy: ").append(grouped(month)).append(" so'm\n\nOxirgilari:\n");
+            sb.append(tr("Bugun: ", "\u0421\u0435\u0433\u043e\u0434\u043d\u044f: ", "Today: ")).append(grouped(today)).append(" ").append(cur()).append("\n");
+            sb.append(tr("Shu oy: ", "\u0412 \u044d\u0442\u043e\u043c \u043c\u0435\u0441\u044f\u0446\u0435: ", "This month: ")).append(grouped(month)).append(" ").append(cur()).append("\n\n").append(tr("Oxirgilari:", "\u041f\u043e\u0441\u043b\u0435\u0434\u043d\u0438\u0435:", "Latest:")).append("\n");
             SimpleDateFormat f = new SimpleDateFormat("d MMM HH:mm", Locale.getDefault());
             for (int i = array.length() - 1, shown = 0; i >= 0 && shown < 5; i--, shown++) {
                 JSONObject o = array.getJSONObject(i);
@@ -675,7 +745,7 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
             }
             return sb.toString().trim();
         } catch (Exception e) {
-            return "Xarajatlarni o'qib bo'lmadi.";
+            return tr("Xarajatlarni o'qib bo'lmadi.", "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u0440\u043e\u0447\u0438\u0442\u0430\u0442\u044c \u0440\u0430\u0441\u0445\u043e\u0434\u044b.", "Could not read expenses.");
         }
     }
 
@@ -683,7 +753,7 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
 
     private void startPick(int request) {
         if (busy) {
-            addMessage("Avvalgi ish tugashini kuting.", false, null, null);
+            addMessage(tr("Avvalgi ish tugashini kuting.", "\u0414\u043e\u0436\u0434\u0438\u0442\u0435\u0441\u044c \u043e\u043a\u043e\u043d\u0447\u0430\u043d\u0438\u044f \u043f\u0440\u0435\u0434\u044b\u0434\u0443\u0449\u0435\u0439 \u0440\u0430\u0431\u043e\u0442\u044b.", "Please wait for the previous job to finish."), false, null, null);
             return;
         }
         Activity activity = fragment.getParentActivity();
@@ -697,31 +767,31 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
             case REQ_IMAGES:
                 intent.setType("image/*");
                 intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-                hint = "Rasmlarni tanlang (tanlash tartibi sahifalar tartibi bo'ladi).";
+                hint = tr("Rasmlarni tanlang (tanlash tartibi sahifalar tartibi bo'ladi).", "\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u0444\u043e\u0442\u043e (\u043f\u043e\u0440\u044f\u0434\u043e\u043a \u0432\u044b\u0431\u043e\u0440\u0430 \u0431\u0443\u0434\u0435\u0442 \u043f\u043e\u0440\u044f\u0434\u043a\u043e\u043c \u0441\u0442\u0440\u0430\u043d\u0438\u0446).", "Choose images (the order you pick is the page order).");
                 break;
             case REQ_PDF_TO_IMAGES:
                 intent.setType("application/pdf");
-                hint = "PDF faylni tanlang.";
+                hint = tr("PDF faylni tanlang.", "\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 PDF-\u0444\u0430\u0439\u043b.", "Choose a PDF file.");
                 break;
             case REQ_MERGE:
                 intent.setType("application/pdf");
                 intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-                hint = "Birlashtiriladigan PDF fayllarni tanlang (kamida 2 ta).";
+                hint = tr("Birlashtiriladigan PDF fayllarni tanlang (kamida 2 ta).", "\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 PDF-\u0444\u0430\u0439\u043b\u044b \u0434\u043b\u044f \u043e\u0431\u044a\u0435\u0434\u0438\u043d\u0435\u043d\u0438\u044f (\u043c\u0438\u043d\u0438\u043c\u0443\u043c 2).", "Choose the PDF files to merge (at least 2).");
                 break;
             default:
                 intent.setType("*/*");
                 intent.putExtra(Intent.EXTRA_MIME_TYPES,
                         new String[]{"application/vnd.openxmlformats-officedocument.wordprocessingml.document"});
-                hint = "Word (.docx) faylni tanlang.";
+                hint = tr("Word (.docx) faylni tanlang.", "\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u0444\u0430\u0439\u043b Word (.docx).", "Choose a Word (.docx) file.");
                 break;
         }
         pendingRequest = request;
         try {
-            activity.startActivityForResult(Intent.createChooser(intent, "Fayl tanlang"), request);
+            activity.startActivityForResult(Intent.createChooser(intent, tr("Fayl tanlang", "\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u0444\u0430\u0439\u043b", "Choose a file")), request);
             addMessage(hint, false, null, null);
         } catch (Exception e) {
             pendingRequest = 0;
-            addMessage("Fayl tanlash oynasini ochib bo'lmadi.", false, null, null);
+            addMessage(tr("Fayl tanlash oynasini ochib bo'lmadi.", "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043e\u0442\u043a\u0440\u044b\u0442\u044c \u0432\u044b\u0431\u043e\u0440 \u0444\u0430\u0439\u043b\u0430.", "Could not open the file picker."), false, null, null);
         }
     }
 
@@ -799,9 +869,9 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
                 intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, list);
             }
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            activity.startActivity(Intent.createChooser(intent, "Yuborish yoki saqlash"));
+            activity.startActivity(Intent.createChooser(intent, tr("Yuborish yoki saqlash", "\u041e\u0442\u043f\u0440\u0430\u0432\u0438\u0442\u044c \u0438\u043b\u0438 \u0441\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u044c", "Send or save")));
         } catch (Exception e) {
-            addMessage("Ulashib bo'lmadi.", false, null, null);
+            addMessage(tr("Ulashib bo'lmadi.", "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u043e\u0434\u0435\u043b\u0438\u0442\u044c\u0441\u044f.", "Could not share."), false, null, null);
         }
     }
 
@@ -870,7 +940,7 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
             return;
         }
         busy = true;
-        showStatus("Rasmlar PDF qilinmoqda, kuting...");
+        showStatus(tr("Rasmlar PDF qilinmoqda, kuting...", "\u0424\u043e\u0442\u043e \u043f\u0440\u0435\u0432\u0440\u0430\u0449\u0430\u044e\u0442\u0441\u044f \u0432 PDF, \u043f\u043e\u0434\u043e\u0436\u0434\u0438\u0442\u0435...", "Converting images to PDF, please wait..."));
         new Thread(() -> {
             PdfDocument doc = new PdfDocument();
             try {
@@ -901,7 +971,7 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
                     pages++;
                 }
                 if (pages == 0) {
-                    say("Rasmlarni o'qib bo'lmadi.");
+                    say(tr("Rasmlarni o'qib bo'lmadi.", "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u0440\u043e\u0447\u0438\u0442\u0430\u0442\u044c \u0444\u043e\u0442\u043e.", "Could not read the images."));
                     return;
                 }
                 File out = new File(outDir(), "Fast_rasmlar_" + stamp() + ".pdf");
@@ -910,11 +980,11 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
                 }
                 ArrayList<File> files = new ArrayList<>();
                 files.add(out);
-                sayWithShare("Tayyor: " + out.getName() + "\n" + pages + " sahifa, " + sizeText(out.length())
-                        + (uris.size() > MAX_IMAGES ? "\n(Faqat birinchi " + MAX_IMAGES + " ta rasm olindi)" : ""),
+                sayWithShare(ready() + out.getName() + "\n" + pages + pagesWord() + sizeText(out.length())
+                        + (uris.size() > MAX_IMAGES ? "\n" + tr("(Faqat birinchi " + MAX_IMAGES + " ta rasm olindi)", "(\u0412\u0437\u044f\u0442\u043e \u0442\u043e\u043b\u044c\u043a\u043e \u043f\u0435\u0440\u0432\u044b\u0435 " + MAX_IMAGES + " \u0444\u043e\u0442\u043e)", "(Only the first " + MAX_IMAGES + " images were used)") : ""),
                         files, "application/pdf");
             } catch (Throwable e) {
-                say("PDF yaratilmadi. Rasmlar kamroq yoki kichikroq bo'lsa urinib ko'ring.");
+                say(tr("PDF yaratilmadi. Rasmlar kamroq yoki kichikroq bo'lsa urinib ko'ring.", "PDF \u043d\u0435 \u0441\u043e\u0437\u0434\u0430\u043d. \u041f\u043e\u043f\u0440\u043e\u0431\u0443\u0439\u0442\u0435 \u043c\u0435\u043d\u044c\u0448\u0435 \u0438\u043b\u0438 \u043c\u0435\u043d\u044c\u0448\u0438\u0435 \u043f\u043e \u0440\u0430\u0437\u043c\u0435\u0440\u0443 \u0444\u043e\u0442\u043e.", "PDF was not created. Try fewer or smaller images."));
             } finally {
                 doc.close();
             }
@@ -928,7 +998,7 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
             return;
         }
         busy = true;
-        showStatus("PDF rasmlarga aylantirilmoqda, kuting...");
+        showStatus(tr("PDF rasmlarga aylantirilmoqda, kuting...", "PDF \u043f\u0440\u0435\u0432\u0440\u0430\u0449\u0430\u0435\u0442\u0441\u044f \u0432 \u0444\u043e\u0442\u043e, \u043f\u043e\u0434\u043e\u0436\u0434\u0438\u0442\u0435...", "Converting PDF to images, please wait..."));
         new Thread(() -> {
             File tmp = null;
             PdfRenderer renderer = null;
@@ -958,13 +1028,13 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
                     bmp.recycle();
                     files.add(out);
                 }
-                sayWithShare("Tayyor: " + files.size() + " ta rasm (PNG, yuqori sifat)."
-                        + (total > count ? "\nPDF da " + total + " sahifa bor, birinchi " + count + " tasi olindi." : ""),
+                sayWithShare(ready() + files.size() + tr(" ta rasm (PNG, yuqori sifat).", " \u0444\u043e\u0442\u043e (PNG, \u0432\u044b\u0441\u043e\u043a\u043e\u0435 \u043a\u0430\u0447\u0435\u0441\u0442\u0432\u043e).", " images (PNG, high quality).")
+                        + (total > count ? "\n" + tr("PDF da " + total + " sahifa bor, birinchi " + count + " tasi olindi.", "\u0412 PDF " + total + " \u0441\u0442\u0440., \u0432\u0437\u044f\u0442\u043e \u043f\u0435\u0440\u0432\u044b\u0435 " + count + ".", "The PDF has " + total + " pages, the first " + count + " were used.") : ""),
                         files, "image/png");
             } catch (SecurityException e) {
-                say("Bu PDF parol bilan himoyalangan, ochib bo'lmadi.");
+                say(tr("Bu PDF parol bilan himoyalangan, ochib bo'lmadi.", "\u042d\u0442\u043e\u0442 PDF \u0437\u0430\u0449\u0438\u0449\u0451\u043d \u043f\u0430\u0440\u043e\u043b\u0435\u043c, \u043e\u0442\u043a\u0440\u044b\u0442\u044c \u043d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c.", "This PDF is password-protected and cannot be opened."));
             } catch (Throwable e) {
-                say("PDF ochilmadi yoki buzilgan.");
+                say(tr("PDF ochilmadi yoki buzilgan.", "PDF \u043d\u0435 \u043e\u0442\u043a\u0440\u044b\u043b\u0441\u044f \u0438\u043b\u0438 \u043f\u043e\u0432\u0440\u0435\u0436\u0434\u0451\u043d.", "The PDF could not be opened or is damaged."));
             } finally {
                 try {
                     if (renderer != null) {
@@ -983,14 +1053,14 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
 
     private void mergePdfs(final ArrayList<Uri> uris) {
         if (uris.size() < 2) {
-            addMessage("Birlashtirish uchun kamida 2 ta PDF tanlang. Tugmani qayta bosing.", false, null, null);
+            addMessage(tr("Birlashtirish uchun kamida 2 ta PDF tanlang. Tugmani qayta bosing.", "\u0414\u043b\u044f \u043e\u0431\u044a\u0435\u0434\u0438\u043d\u0435\u043d\u0438\u044f \u0432\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u043c\u0438\u043d\u0438\u043c\u0443\u043c 2 PDF. \u041d\u0430\u0436\u043c\u0438\u0442\u0435 \u043a\u043d\u043e\u043f\u043a\u0443 \u0435\u0449\u0451 \u0440\u0430\u0437.", "Choose at least 2 PDFs to merge. Tap the button again."), false, null, null);
             return;
         }
         if (busy) {
             return;
         }
         busy = true;
-        showStatus("PDF fayllar birlashtirilmoqda, kuting...");
+        showStatus(tr("PDF fayllar birlashtirilmoqda, kuting...", "PDF-\u0444\u0430\u0439\u043b\u044b \u043e\u0431\u044a\u0435\u0434\u0438\u043d\u044f\u044e\u0442\u0441\u044f, \u043f\u043e\u0434\u043e\u0436\u0434\u0438\u0442\u0435...", "Merging PDF files, please wait..."));
         new Thread(() -> {
             PdfDocument doc = new PdfDocument();
             try {
@@ -1030,7 +1100,7 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
                     }
                 }
                 if (pages == 0) {
-                    say("PDF fayllarni o'qib bo'lmadi.");
+                    say(tr("PDF fayllarni o'qib bo'lmadi.", "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u0440\u043e\u0447\u0438\u0442\u0430\u0442\u044c PDF-\u0444\u0430\u0439\u043b\u044b.", "Could not read the PDF files."));
                     return;
                 }
                 File out = new File(outDir(), "Fast_birlashgan_" + stamp() + ".pdf");
@@ -1039,13 +1109,13 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
                 }
                 ArrayList<File> files = new ArrayList<>();
                 files.add(out);
-                sayWithShare("Tayyor: " + out.getName() + "\n" + pages + " sahifa, " + sizeText(out.length())
-                        + "\nEslatma: sahifalar rasm ko'rinishida saqlanadi (matnni belgilab bo'lmaydi, lekin ko'rinishi aynan o'sha).",
+                sayWithShare(ready() + out.getName() + "\n" + pages + pagesWord() + sizeText(out.length())
+                        + "\n" + tr("Eslatma: sahifalar rasm ko'rinishida saqlanadi (matnni belgilab bo'lmaydi, lekin ko'rinishi aynan o'sha).", "\u041f\u0440\u0438\u043c\u0435\u0447\u0430\u043d\u0438\u0435: \u0441\u0442\u0440\u0430\u043d\u0438\u0446\u044b \u0441\u043e\u0445\u0440\u0430\u043d\u044f\u044e\u0442\u0441\u044f \u043a\u0430\u043a \u043a\u0430\u0440\u0442\u0438\u043d\u043a\u0438 (\u0442\u0435\u043a\u0441\u0442 \u043d\u0435\u043b\u044c\u0437\u044f \u0432\u044b\u0434\u0435\u043b\u0438\u0442\u044c, \u043d\u043e \u0432\u044b\u0433\u043b\u044f\u0434\u0438\u0442 \u0442\u0430\u043a \u0436\u0435).", "Note: pages are saved as pictures (text cannot be selected, but it looks exactly the same)."),
                         files, "application/pdf");
             } catch (SecurityException e) {
-                say("Parol bilan himoyalangan PDF borligi uchun birlashtirib bo'lmadi.");
+                say(tr("Parol bilan himoyalangan PDF borligi uchun birlashtirib bo'lmadi.", "\u041e\u0431\u044a\u0435\u0434\u0438\u043d\u0438\u0442\u044c \u043d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c: \u0435\u0441\u0442\u044c PDF \u0441 \u043f\u0430\u0440\u043e\u043b\u0435\u043c.", "Cannot merge: one of the PDFs is password-protected."));
             } catch (Throwable e) {
-                say("Birlashtirib bo'lmadi. Fayllar buzilgan yoki juda katta bo'lishi mumkin.");
+                say(tr("Birlashtirib bo'lmadi. Fayllar buzilgan yoki juda katta bo'lishi mumkin.", "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043e\u0431\u044a\u0435\u0434\u0438\u043d\u0438\u0442\u044c. \u0424\u0430\u0439\u043b\u044b \u043f\u043e\u0432\u0440\u0435\u0436\u0434\u0435\u043d\u044b \u0438\u043b\u0438 \u0441\u043b\u0438\u0448\u043a\u043e\u043c \u0431\u043e\u043b\u044c\u0448\u0438\u0435.", "Could not merge. The files may be damaged or too large."));
             } finally {
                 doc.close();
             }
@@ -1103,7 +1173,7 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
             return;
         }
         busy = true;
-        showStatus("Word PDF qilinmoqda, kuting...");
+        showStatus(tr("Word PDF qilinmoqda, kuting...", "Word \u043f\u0440\u0435\u0432\u0440\u0430\u0449\u0430\u0435\u0442\u0441\u044f \u0432 PDF, \u043f\u043e\u0434\u043e\u0436\u0434\u0438\u0442\u0435...", "Converting Word to PDF, please wait..."));
         new Thread(() -> {
             File tmp = null;
             PdfDocument doc = new PdfDocument();
@@ -1113,11 +1183,11 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
                 try {
                     text = docxText(tmp);
                 } catch (Exception e) {
-                    say("Bu .docx fayl emas (eski .doc formatini avval .docx qilib saqlang).");
+                    say(tr("Bu .docx fayl emas (eski .doc formatini avval .docx qilib saqlang).", "\u042d\u0442\u043e \u043d\u0435 \u0444\u0430\u0439\u043b .docx (\u0441\u0442\u0430\u0440\u044b\u0439 \u0444\u043e\u0440\u043c\u0430\u0442 .doc \u0441\u043d\u0430\u0447\u0430\u043b\u0430 \u0441\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u0435 \u043a\u0430\u043a .docx).", "This is not a .docx file (save the old .doc format as .docx first)."));
                     return;
                 }
                 if (text.trim().isEmpty()) {
-                    say("Hujjatda matn topilmadi.");
+                    say(tr("Hujjatda matn topilmadi.", "\u0412 \u0434\u043e\u043a\u0443\u043c\u0435\u043d\u0442\u0435 \u043d\u0435\u0442 \u0442\u0435\u043a\u0441\u0442\u0430.", "No text found in the document."));
                     return;
                 }
                 final int pw = 595;
@@ -1163,11 +1233,11 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
                 }
                 ArrayList<File> files = new ArrayList<>();
                 files.add(out);
-                sayWithShare("Tayyor: " + out.getName() + "\n" + pageNo + " sahifa, " + sizeText(out.length())
-                        + "\nDiqqat: faqat oddiy matn o'tadi. Rasm, jadval chiziqlari, shrift va rang saqlanmaydi.",
+                sayWithShare(ready() + out.getName() + "\n" + pageNo + pagesWord() + sizeText(out.length())
+                        + "\n" + tr("Diqqat: faqat oddiy matn o'tadi. Rasm, jadval chiziqlari, shrift va rang saqlanmaydi.", "\u0412\u043d\u0438\u043c\u0430\u043d\u0438\u0435: \u043f\u0435\u0440\u0435\u043d\u043e\u0441\u0438\u0442\u0441\u044f \u0442\u043e\u043b\u044c\u043a\u043e \u043f\u0440\u043e\u0441\u0442\u043e\u0439 \u0442\u0435\u043a\u0441\u0442. \u041a\u0430\u0440\u0442\u0438\u043d\u043a\u0438, \u043b\u0438\u043d\u0438\u0438 \u0442\u0430\u0431\u043b\u0438\u0446, \u0448\u0440\u0438\u0444\u0442\u044b \u0438 \u0446\u0432\u0435\u0442\u0430 \u043d\u0435 \u0441\u043e\u0445\u0440\u0430\u043d\u044f\u044e\u0442\u0441\u044f.", "Note: only plain text is converted. Pictures, table lines, fonts and colors are not kept."),
                         files, "application/pdf");
             } catch (Throwable e) {
-                say("Word fayl PDF qilinmadi.");
+                say(tr("Word fayl PDF qilinmadi.", "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u0440\u0435\u0432\u0440\u0430\u0442\u0438\u0442\u044c Word \u0432 PDF.", "Could not convert the Word file to PDF."));
             } finally {
                 doc.close();
                 if (tmp != null) {
