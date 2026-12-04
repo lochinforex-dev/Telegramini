@@ -105,6 +105,8 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
     private final LinearLayout chat;
     private final ScrollView scroll;
 
+    private LinearLayout panelView;
+
     private int pendingRequest = 0;
     private volatile boolean busy = false;
     private View statusRow;
@@ -116,17 +118,13 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
         this.accent = accent;
         this.cardColor = cardColor;
 
-        LinearLayout column = new LinearLayout(context);
-        column.setOrientation(LinearLayout.VERTICAL);
-        addView(column, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
         scroll = new ScrollView(context);
         scroll.setVerticalScrollBarEnabled(false);
         chat = new LinearLayout(context);
         chat.setOrientation(LinearLayout.VERTICAL);
         chat.setPadding(dp(12), dp(8), dp(12), dp(8));
         scroll.addView(chat, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        column.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        addView(scroll, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // conversion buttons
         LinearLayout panel = new LinearLayout(context);
@@ -137,10 +135,38 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
         addButtonRow(panel, "PDF \u2192 Word", REQ_PDF_TO_WORD, "Word \u2192 PDF", REQ_DOCX);
         addButtonRow(panel, "Word \u2192 Excel", REQ_WORD_TO_EXCEL, "Excel \u2192 Word", REQ_EXCEL_TO_WORD);
         addButtonRow(panel, tr("PDF birlashtirish", "\u041e\u0431\u044a\u0435\u0434\u0438\u043d\u0438\u0442\u044c PDF", "Merge PDF"), REQ_MERGE, null, 0);
-        column.addView(panel, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        panelView = panel;
+        addView(panel, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         addMessage(welcomeText(), false, null, null);
         loadHistory();
+    }
+
+    /**
+     * The chat takes the space above the buttons. Sizes are set here directly (no layout weights),
+     * so the chat is never squeezed to zero height inside the Telegram fragment container.
+     */
+    @Override
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        int width = MeasureSpec.getSize(widthMeasureSpec);
+        int height = MeasureSpec.getSize(heightMeasureSpec);
+        if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED || height <= 0) {
+            height = Math.max(dp(300), AndroidUtilities.displaySize.y - dp(160));
+        }
+        panelView.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+        int panelHeight = Math.min(panelView.getMeasuredHeight(), height / 2 + dp(120));
+        scroll.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(Math.max(0, height - panelHeight), MeasureSpec.EXACTLY));
+        setMeasuredDimension(width, height);
+    }
+
+    @Override
+    protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        int width = right - left;
+        int height = bottom - top;
+        int panelHeight = panelView.getMeasuredHeight();
+        int scrollHeight = scroll.getMeasuredHeight();
+        scroll.layout(0, 0, width, scrollHeight);
+        panelView.layout(0, scrollHeight, width, Math.min(height, scrollHeight + panelHeight));
     }
 
     private static String welcomeText() {

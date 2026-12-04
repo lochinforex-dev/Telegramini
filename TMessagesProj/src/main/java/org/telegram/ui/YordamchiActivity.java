@@ -3,7 +3,7 @@ package org.telegram.ui;
 import android.content.Context;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.LinearLayout;
+import android.widget.FrameLayout;
 
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.ActionBar;
@@ -41,15 +41,14 @@ public class YordamchiActivity extends BaseFragment {
         ActionBarMenu menu = actionBar.createMenu();
         menu.addItem(CLEAR_ID, R.drawable.msg_delete);
 
-        LinearLayout root = new LinearLayout(context);
-        root.setOrientation(LinearLayout.VERTICAL);
+        FrameLayout root = new FrameLayout(context);
         root.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
 
         page = new TaqvimYordamchi(this, context,
                 Theme.getColor(Theme.key_windowBackgroundWhiteBlackText),
                 0xFF1F8A70,
                 Theme.getColor(Theme.key_windowBackgroundGray));
-        root.addView(page, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        root.addView(page, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         fragmentView = root;
         return root;
