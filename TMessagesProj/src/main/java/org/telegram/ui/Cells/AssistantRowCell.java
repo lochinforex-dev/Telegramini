@@ -19,7 +19,7 @@ import android.widget.TextView;
 import org.telegram.ui.ActionBar.Theme;
 
 /**
- * "Fast yordamchi" row of the chat list: looks like a normal chat row
+ * "FastMessenger Helper" row of the chat list: looks like a normal chat row
  * (round picture, name, one line of text). Tapping opens the assistant page.
  */
 public class AssistantRowCell extends FrameLayout {
@@ -70,6 +70,7 @@ public class AssistantRowCell extends FrameLayout {
     public AssistantRowCell(Context context) {
         super(context);
         setWillNotDraw(false);
+        setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
 
         AvatarView avatar = new AvatarView(context);
         LayoutParams alp = new LayoutParams(dp(54), dp(54), Gravity.LEFT | Gravity.CENTER_VERTICAL);
@@ -90,9 +91,9 @@ public class AssistantRowCell extends FrameLayout {
         addView(title, tlp);
 
         TextView sub = new TextView(context);
-        sub.setText(org.telegram.ui.TaqvimYordamchi.tr("PDF, qarz, vazifa. Internetsiz ishlaydi",
-                "PDF, \u0434\u043e\u043b\u0433\u0438, \u0437\u0430\u0434\u0430\u0447\u0438. \u0420\u0430\u0431\u043e\u0442\u0430\u0435\u0442 \u0431\u0435\u0437 \u0438\u043d\u0442\u0435\u0440\u043d\u0435\u0442\u0430",
-                "PDF, debts, tasks. Works offline"));
+        sub.setText(org.telegram.ui.TaqvimYordamchi.tr("PDF, Word, Excel: konvertor. Internetsiz ishlaydi",
+                "\u041a\u043e\u043d\u0432\u0435\u0440\u0442\u0435\u0440 PDF, Word, Excel. \u0411\u0435\u0437 \u0438\u043d\u0442\u0435\u0440\u043d\u0435\u0442\u0430",
+                "PDF, Word, Excel converter. Works offline"));
         sub.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
         sub.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
         sub.setSingleLine(true);
@@ -109,7 +110,7 @@ public class AssistantRowCell extends FrameLayout {
         // A clickable child on top receives the tap instead, and the list ignores touches that land on a clickable child.
         clickLayer = new View(context);
         clickLayer.setClickable(true);
-        clickLayer.setBackground(Theme.getSelectorDrawable(true));
+        clickLayer.setBackground(Theme.getSelectorDrawable(false));
         addView(clickLayer, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
     }
 
