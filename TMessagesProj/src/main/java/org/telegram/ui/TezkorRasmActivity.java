@@ -3,6 +3,7 @@ package org.telegram.ui;
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
@@ -27,6 +28,7 @@ import android.widget.Toast;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.ContactsController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SendMessagesHelper;
@@ -64,6 +66,36 @@ public class TezkorRasmActivity extends BaseFragment {
     private TextView sendButton;
     private TextView emptyView;
     private boolean sending;
+
+    private static SharedPreferences prefs() {
+        return ApplicationLoader.applicationContext.getSharedPreferences("tezkor_rasm", Context.MODE_PRIVATE);
+    }
+
+    /** People chosen the last time: they are shown first and already ticked. */
+    private static HashSet<Long> loadLast() {
+        HashSet<Long> set = new HashSet<>();
+        try {
+            String raw = prefs().getString("last", "");
+            for (String part : raw.split(",")) {
+                if (!part.trim().isEmpty()) {
+                    set.add(Long.parseLong(part.trim()));
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return set;
+    }
+
+    private void saveLast() {
+        StringBuilder sb = new StringBuilder();
+        for (Long id : selected) {
+            if (sb.length() > 0) {
+                sb.append(',');
+            }
+            sb.append(id);
+        }
+        prefs().edit().putString("last", sb.toString()).apply();
+    }
 
     public TezkorRasmActivity(String photoPath) {
         super();
@@ -246,7 +278,19 @@ public class TezkorRasmActivity extends BaseFragment {
             }
             allContacts.add(user);
         }
+        final HashSet<Long> last = loadLast();
+        selected.clear();
+        for (TLRPC.User u : allContacts) {
+            if (last.contains(u.id)) {
+                selected.add(u.id);
+            }
+        }
         Collections.sort(allContacts, (a, b) -> {
+            boolean la = last.contains(a.id);
+            boolean lb = last.contains(b.id);
+            if (la != lb) {
+                return la ? -1 : 1;
+            }
             String na = UserObject.getUserName(a);
             String nb = UserObject.getUserName(b);
             return (na == null ? "" : na).compareToIgnoreCase(nb == null ? "" : nb);
@@ -294,6 +338,7 @@ public class TezkorRasmActivity extends BaseFragment {
             return;
         }
         sending = true;
+        saveLast();
         updateSendButton();
         for (Long dialogId : selected) {
             // ttl = view once: Telegram shows "tap to view", opens it one time and then deletes it
