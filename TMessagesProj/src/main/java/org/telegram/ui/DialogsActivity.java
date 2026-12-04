@@ -3360,6 +3360,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         fragmentSearchFieldWatcher.setDoNotCloseAfterFieldEmpty();
 
         if (initialDialogsType == DIALOGS_TYPE_DEFAULT) {
+            if (!onlySelect && folderId == 0) {
+                // "Tezkor rasm": lightning button -> camera -> contacts -> one-time photo
+                ActionBarMenuItem tezkorItem = menu.addItem(7777, new TezkorRasmFlow.FlashDrawable(getThemedColor(Theme.key_actionBarDefaultIcon)));
+                tezkorItem.setContentDescription("Tezkor rasm");
+                tezkorItem.setOnClickListener(v -> TezkorRasmFlow.start(DialogsActivity.this));
+            }
             optionsItem = menu.addItem(4, R.drawable.ic_ab_other);
             optionsItem.setContentDescription(LocaleController.getString(R.string.AccDescrMoreOptions));
             optionsItem.setOnClickListener(v -> {
