@@ -4,9 +4,11 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.app.Activity;
 import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -19,8 +21,11 @@ import android.graphics.pdf.PdfDocument;
 import android.graphics.pdf.PdfRenderer;
 import android.media.ExifInterface;
 import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
 import android.os.ParcelFileDescriptor;
-import android.text.InputType;
+import android.provider.MediaStore;
+import android.provider.OpenableColumns;
 import android.text.Layout;
 import android.text.StaticLayout;
 import android.text.TextPaint;
@@ -28,38 +33,42 @@ import android.util.Xml;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import androidx.annotation.RequiresApi;
 import androidx.core.content.FileProvider;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.xmlpull.v1.XmlPullParser;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Calendar;
 import java.util.Date;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /**
- * "Fast yordamchi": a chat-like page inside Kundalik.
- * - Rasm -> PDF, PDF -> Rasm, PDF birlashtirish, Word (.docx) -> PDF: everything is done on the phone, no internet.
- * - Short text commands write to the same phone storage as Vazifalar / Qarzlar (and a small expenses list).
- * All code of the helper lives in this file.
+ * "FastMessenger Helper": a chat-like page that converts files on the phone, without internet.
+ * Rasm -> PDF, PDF -> Rasm, PDF -> Word, Word -> PDF, Word -> Excel, Excel -> Word, PDF birlashtirish.
+ * Every result is kept in this chat (with "Download" and "Share" buttons) until the person clears it.
+ * Text of the page: Uzbek, Russian or English, by the app language.
+ * Reading and writing Word, Excel and PDF text lives in AssistantDocs.java.
  */
 public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.NotificationCenterDelegate {
 
@@ -67,11 +76,26 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
     private static final int REQ_PDF_TO_IMAGES = 7732;
     private static final int REQ_MERGE = 7733;
     private static final int REQ_DOCX = 7734;
+    private static final int REQ_PDF_TO_WORD = 7735;
+    private static final int REQ_WORD_TO_EXCEL = 7736;
+    private static final int REQ_EXCEL_TO_WORD = 7737;
 
     private static final int MAX_IMAGES = 60;
     private static final int MAX_PDF_PAGES = 40;
     private static final int MAX_MERGE_PAGES = 200;
     private static final long MAX_INPUT_BYTES = 150L * 1024 * 1024;
+    private static final long MAX_PDF_TEXT_BYTES = 30L * 1024 * 1024;
+
+    private static final int MAX_HISTORY = 30;
+    private static final long KEEP_MS = 30L * 24 * 60 * 60 * 1000;
+    private static final long MAX_HISTORY_BYTES = 400L * 1024 * 1024;
+    private static final String PREFS = "taqvim_yordamchi";
+    private static final String KEY_HIST = "hist";
+
+    private static final String MIME_PDF = "application/pdf";
+    private static final String MIME_PNG = "image/png";
+    private static final String MIME_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    private static final String MIME_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
     private final BaseFragment fragment;
     private final int textColor;
@@ -80,7 +104,6 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
 
     private final LinearLayout chat;
     private final ScrollView scroll;
-    private final EditText input;
 
     private int pendingRequest = 0;
     private volatile boolean busy = false;
@@ -105,75 +128,35 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
         scroll.addView(chat, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         column.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // quick buttons
-        HorizontalScrollView chipsScroll = new HorizontalScrollView(context);
-        chipsScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout chips = new LinearLayout(context);
-        chips.setOrientation(LinearLayout.HORIZONTAL);
-        chips.setPadding(dp(10), dp(6), dp(10), dp(6));
-        chipsScroll.addView(chips, new HorizontalScrollView.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        addChip(chips, tr("Rasm \u2192 PDF", "\u0424\u043e\u0442\u043e \u2192 PDF", "Image \u2192 PDF"), () -> startPick(REQ_IMAGES));
-        addChip(chips, tr("PDF \u2192 Rasm", "PDF \u2192 \u0424\u043e\u0442\u043e", "PDF \u2192 Image"), () -> startPick(REQ_PDF_TO_IMAGES));
-        addChip(chips, tr("PDF birlashtirish", "\u041e\u0431\u044a\u0435\u0434\u0438\u043d\u0438\u0442\u044c PDF", "Merge PDF"), () -> startPick(REQ_MERGE));
-        addChip(chips, "Word \u2192 PDF", () -> startPick(REQ_DOCX));
-        addChip(chips, tr("Vazifalar", "\u0417\u0430\u0434\u0430\u0447\u0438", "Tasks"), () -> runText(tr("vazifalar", "\u0437\u0430\u0434\u0430\u0447\u0438", "tasks")));
-        addChip(chips, tr("Qarzlar", "\u0414\u043e\u043b\u0433\u0438", "Debts"), () -> runText(tr("qarzlar", "\u0434\u043e\u043b\u0433\u0438", "debts")));
-        addChip(chips, tr("Xarajatlar", "\u0420\u0430\u0441\u0445\u043e\u0434\u044b", "Expenses"), () -> runText(tr("xarajatlar", "\u0440\u0430\u0441\u0445\u043e\u0434\u044b", "expenses")));
-        column.addView(chipsScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        // conversion buttons
+        LinearLayout panel = new LinearLayout(context);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(8), dp(6), dp(8), dp(10));
+        addButtonRow(panel, tr("Rasm \u2192 PDF", "\u0424\u043e\u0442\u043e \u2192 PDF", "Image \u2192 PDF"), REQ_IMAGES,
+                tr("PDF \u2192 Rasm", "PDF \u2192 \u0424\u043e\u0442\u043e", "PDF \u2192 Image"), REQ_PDF_TO_IMAGES);
+        addButtonRow(panel, "PDF \u2192 Word", REQ_PDF_TO_WORD, "Word \u2192 PDF", REQ_DOCX);
+        addButtonRow(panel, "Word \u2192 Excel", REQ_WORD_TO_EXCEL, "Excel \u2192 Word", REQ_EXCEL_TO_WORD);
+        addButtonRow(panel, tr("PDF birlashtirish", "\u041e\u0431\u044a\u0435\u0434\u0438\u043d\u0438\u0442\u044c PDF", "Merge PDF"), REQ_MERGE, null, 0);
+        column.addView(panel, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // input row
-        LinearLayout inputRow = new LinearLayout(context);
-        inputRow.setOrientation(LinearLayout.HORIZONTAL);
-        inputRow.setGravity(Gravity.CENTER_VERTICAL);
-        inputRow.setPadding(dp(10), dp(4), dp(10), dp(10));
-
-        input = new EditText(context);
-        input.setHint(tr("Yozing: vazifa, qarz, xarajat...", "\u041f\u0438\u0448\u0438\u0442\u0435: \u0437\u0430\u0434\u0430\u0447\u0430, \u0434\u043e\u043b\u0433, \u0440\u0430\u0441\u0445\u043e\u0434...", "Type: task, debt, expense..."));
-        input.setHintTextColor(withAlpha(textColor, 0x80));
-        input.setTextColor(textColor);
-        input.setTextSize(15);
-        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        input.setMaxLines(4);
-        input.setPadding(dp(16), dp(10), dp(16), dp(10));
-        GradientDrawable inputBg = new GradientDrawable();
-        inputBg.setCornerRadius(dp(22));
-        inputBg.setColor(cardColor);
-        input.setBackground(inputBg);
-        inputRow.addView(input, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        TextView send = new TextView(context);
-        send.setText(tr("Yuborish", "\u041e\u0442\u043f\u0440\u0430\u0432\u0438\u0442\u044c", "Send"));
-        send.setTextColor(Color.WHITE);
-        send.setTextSize(14);
-        send.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        send.setGravity(Gravity.CENTER);
-        send.setPadding(dp(16), dp(11), dp(16), dp(11));
-        GradientDrawable sendBg = new GradientDrawable();
-        sendBg.setCornerRadius(dp(22));
-        sendBg.setColor(accent);
-        send.setBackground(sendBg);
-        send.setOnClickListener(v -> onSend());
-        LinearLayout.LayoutParams sendLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sendLp.leftMargin = dp(8);
-        inputRow.addView(send, sendLp);
-        column.addView(inputRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        addMessage(tr("Salom! Men FastMessenger Helperman. Hammasi telefoningizning o'zida, internetsiz ishlaydi.", "\u041f\u0440\u0438\u0432\u0435\u0442! \u042f FastMessenger Helper. \u0412\u0441\u0451 \u0440\u0430\u0431\u043e\u0442\u0430\u0435\u0442 \u043d\u0430 \u0432\u0430\u0448\u0435\u043c \u0442\u0435\u043b\u0435\u0444\u043e\u043d\u0435, \u0431\u0435\u0437 \u0438\u043d\u0442\u0435\u0440\u043d\u0435\u0442\u0430.", "Hi! I'm FastMessenger Helper. Everything works on your phone, no internet needed.")
-                + "\n\n"
-                + tr("Pastdagi tugmalardan birini tanlang, yoki yozing:", "\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u043a\u043d\u043e\u043f\u043a\u0443 \u0432\u043d\u0438\u0437\u0443 \u0438\u043b\u0438 \u043d\u0430\u043f\u0438\u0448\u0438\u0442\u0435:", "Pick a button below, or type:")
-                + "\n\u2022 " + tr("vazifa Dori ichish", "\u0437\u0430\u0434\u0430\u0447\u0430 \u0412\u044b\u043f\u0438\u0442\u044c \u043b\u0435\u043a\u0430\u0440\u0441\u0442\u0432\u043e", "task Buy bread")
-                + "\n\u2022 " + tr("qarz Ali 50000  (Ali menga qarz)", "\u0434\u043e\u043b\u0433 \u0410\u043b\u0438 50000  (\u0410\u043b\u0438 \u0434\u043e\u043b\u0436\u0435\u043d \u043c\u043d\u0435)", "debt Ali 50000  (Ali owes me)")
-                + "\n\u2022 " + tr("qarz Ali 50000 men  (men Aliga qarzdorman)", "\u0434\u043e\u043b\u0433 \u0410\u043b\u0438 50000 \u044f  (\u044f \u0434\u043e\u043b\u0436\u0435\u043d \u0410\u043b\u0438)", "debt Ali 50000 me  (I owe Ali)")
-                + "\n\u2022 " + tr("xarajat 25000 non", "\u0440\u0430\u0441\u0445\u043e\u0434 25000 \u0445\u043b\u0435\u0431", "expense 25000 bread")
-                + "\n\u2022 " + tr("yordam", "\u043f\u043e\u043c\u043e\u0449\u044c", "help"), false, null, null);
+        addMessage(welcomeText(), false, null, null);
+        loadHistory();
     }
 
+    private static String welcomeText() {
+        return tr("Salom! Men FastMessenger Helperman. Fayllarni telefoningizning o'zida, internetsiz o'zgartirib beraman.\n\n"
+                        + "Pastdagi tugmalardan birini tanlang. Tayyor fayllar shu chatda saqlanadi: keyin ham yuklab olishingiz yoki ulashishingiz mumkin.",
+                "\u041f\u0440\u0438\u0432\u0435\u0442! \u042f FastMessenger Helper. \u041f\u0440\u0435\u0432\u0440\u0430\u0449\u0430\u044e \u0444\u0430\u0439\u043b\u044b \u043f\u0440\u044f\u043c\u043e \u043d\u0430 \u0432\u0430\u0448\u0435\u043c \u0442\u0435\u043b\u0435\u0444\u043e\u043d\u0435, \u0431\u0435\u0437 \u0438\u043d\u0442\u0435\u0440\u043d\u0435\u0442\u0430.\n\n"
+                        + "\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u043a\u043d\u043e\u043f\u043a\u0443 \u0432\u043d\u0438\u0437\u0443. \u0413\u043e\u0442\u043e\u0432\u044b\u0435 \u0444\u0430\u0439\u043b\u044b \u043e\u0441\u0442\u0430\u044e\u0442\u0441\u044f \u0432 \u044d\u0442\u043e\u043c \u0447\u0430\u0442\u0435: \u0438\u0445 \u043c\u043e\u0436\u043d\u043e \u0441\u043a\u0430\u0447\u0430\u0442\u044c \u0438\u043b\u0438 \u043e\u0442\u043f\u0440\u0430\u0432\u0438\u0442\u044c \u043f\u043e\u0437\u0436\u0435.",
+                "Hi! I'm FastMessenger Helper. I convert files right on your phone, no internet needed.\n\n"
+                        + "Pick a button below. Finished files stay in this chat, so you can download or share them later.");
+    }
 
     /* ---------------- language (uz / ru / en) ---------------- */
 
     private static int langIdx() {
         try {
-            String l = org.telegram.messenger.LocaleController.getInstance().getCurrentLocale().getLanguage();
+            String l = LocaleController.getInstance().getCurrentLocale().getLanguage();
             if ("uz".equals(l)) {
                 return 0;
             }
@@ -191,10 +174,6 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
         return i == 0 ? uz : i == 1 ? ru : en;
     }
 
-    private static String cur() {
-        return tr("so'm", "\u0441\u0443\u043c", "UZS");
-    }
-
     private static String ready() {
         return tr("Tayyor: ", "\u0413\u043e\u0442\u043e\u0432\u043e: ", "Done: ");
     }
@@ -203,40 +182,8 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
         return tr(" sahifa, ", " \u0441\u0442\u0440., ", " pages, ");
     }
 
-    private static boolean isThousand(String w) {
-        return w.equals("ming") || w.equals("thousand") || w.equals("\u0442\u044b\u0441") || w.equals("\u0442\u044b\u0441\u044f\u0447") || w.equals("\u0442\u044b\u0441\u044f\u0447\u0438") || w.equals("\u0442\u044b\u0441\u044f\u0447\u0430");
-    }
-
-    private static boolean isMillion(String w) {
-        return w.equals("mln") || w.equals("million") || w.equals("\u043c\u043b\u043d") || w.equals("\u043c\u0438\u043b\u043b\u0438\u043e\u043d") || w.equals("\u043c\u0438\u043b\u043b\u0438\u043e\u043d\u0430") || w.equals("\u043c\u0438\u043b\u043b\u0438\u043e\u043d\u043e\u0432");
-    }
-
-    private static boolean isDollar(String w) {
-        return w.equals("$") || w.equals("usd") || w.equals("dollar") || w.equals("dollars") || w.equals("\u0434\u043e\u043b\u043b\u0430\u0440") || w.equals("\u0434\u043e\u043b\u043b\u0430\u0440\u043e\u0432") || w.equals("\u0434\u043e\u043b\u043b");
-    }
-
-    private static boolean isMe(String w) {
-        return w.equals("men") || w.equals("qarzdorman") || w.equals("oldim") || w.equals("me") || w.equals("i") || w.equals("owe")
-                || w.equals("\u044f") || w.equals("\u0434\u043e\u043b\u0436\u0435\u043d") || w.equals("\u043c\u043d\u0435");
-    }
-
-    private static String canon(String cmd) {
-        switch (cmd) {
-            case "vazifa": case "task": case "todo": case "\u0437\u0430\u0434\u0430\u0447\u0430": case "\u0434\u0435\u043b\u043e":
-                return "task";
-            case "vazifalar": case "tasks": case "\u0437\u0430\u0434\u0430\u0447\u0438": case "\u0434\u0435\u043b\u0430":
-                return "tasks";
-            case "qarz": case "debt": case "\u0434\u043e\u043b\u0433":
-                return "debt";
-            case "qarzlar": case "debts": case "\u0434\u043e\u043b\u0433\u0438":
-                return "debts";
-            case "xarajat": case "expense": case "\u0440\u0430\u0441\u0445\u043e\u0434": case "\u0442\u0440\u0430\u0442\u0430":
-                return "exp";
-            case "xarajatlar": case "expenses": case "\u0440\u0430\u0441\u0445\u043e\u0434\u044b": case "\u0442\u0440\u0430\u0442\u044b":
-                return "exps";
-            default:
-                return "help";
-        }
+    private static String rowsWord() {
+        return tr(" qator, ", " \u0441\u0442\u0440\u043e\u043a, ", " rows, ");
     }
 
     /* ---------------- lifecycle ---------------- */
@@ -295,6 +242,15 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
             case REQ_DOCX:
                 docxToPdf(uris.get(0));
                 break;
+            case REQ_PDF_TO_WORD:
+                pdfToWord(uris.get(0));
+                break;
+            case REQ_WORD_TO_EXCEL:
+                wordToExcel(uris.get(0));
+                break;
+            case REQ_EXCEL_TO_WORD:
+                excelToWord(uris.get(0));
+                break;
             default:
                 break;
         }
@@ -306,31 +262,44 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
         return (color & 0x00FFFFFF) | (alpha << 24);
     }
 
-    private void addChip(LinearLayout parent, String label, Runnable action) {
-        TextView chip = new TextView(getContext());
-        chip.setText(label);
-        chip.setTextSize(13);
-        chip.setTextColor(accent);
-        chip.setGravity(Gravity.CENTER);
-        chip.setPadding(dp(14), dp(8), dp(14), dp(8));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(18));
-        bg.setStroke(dp(1), accent);
-        bg.setColor(Color.TRANSPARENT);
-        chip.setBackground(bg);
-        chip.setOnClickListener(v -> action.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.rightMargin = dp(8);
-        parent.addView(chip, lp);
+    private void addButtonRow(LinearLayout parent, String label1, int request1, String label2, int request2) {
+        LinearLayout row = new LinearLayout(getContext());
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.addView(makeButton(label1, request1), buttonParams());
+        if (label2 != null) {
+            row.addView(makeButton(label2, request2), buttonParams());
+        } else {
+            row.addView(new View(getContext()), buttonParams());
+        }
+        parent.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
-    private View addMessage(String text, boolean mine, String actionLabel, Runnable action) {
-        Context ctx = getContext();
-        LinearLayout row = new LinearLayout(ctx);
-        row.setOrientation(LinearLayout.VERTICAL);
-        row.setGravity(mine ? Gravity.END : Gravity.START);
+    private LinearLayout.LayoutParams buttonParams() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.setMargins(dp(4), dp(4), dp(4), dp(4));
+        return lp;
+    }
 
-        TextView bubble = new TextView(ctx);
+    private TextView makeButton(String label, final int request) {
+        TextView b = new TextView(getContext());
+        b.setText(label);
+        b.setTextSize(14);
+        b.setTextColor(accent);
+        b.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        b.setGravity(Gravity.CENTER);
+        b.setMaxLines(2);
+        b.setPadding(dp(8), dp(12), dp(8), dp(12));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(14));
+        bg.setStroke(dp(1), accent);
+        bg.setColor(Color.TRANSPARENT);
+        b.setBackground(bg);
+        b.setOnClickListener(v -> startPick(request));
+        return b;
+    }
+
+    private TextView makeBubble(String text, boolean mine) {
+        TextView bubble = new TextView(getContext());
         bubble.setText(text);
         bubble.setTextSize(15);
         bubble.setTextColor(mine ? Color.WHITE : textColor);
@@ -340,30 +309,74 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
         bg.setCornerRadius(dp(18));
         bg.setColor(mine ? accent : cardColor);
         bubble.setBackground(bg);
-        row.addView(bubble, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return bubble;
+    }
 
+    private TextView makeActionButton(String label, final Runnable action) {
+        TextView btn = new TextView(getContext());
+        btn.setText(label);
+        btn.setTextSize(14);
+        btn.setTextColor(Color.WHITE);
+        btn.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        btn.setPadding(dp(16), dp(9), dp(16), dp(9));
+        GradientDrawable bbg = new GradientDrawable();
+        bbg.setCornerRadius(dp(16));
+        bbg.setColor(accent);
+        btn.setBackground(bbg);
+        btn.setOnClickListener(v -> action.run());
+        return btn;
+    }
+
+    private View addMessage(String text, boolean mine, String actionLabel, Runnable action) {
+        LinearLayout row = new LinearLayout(getContext());
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setGravity(mine ? Gravity.END : Gravity.START);
+        row.addView(makeBubble(text, mine), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         if (action != null && actionLabel != null) {
-            TextView btn = new TextView(ctx);
-            btn.setText(actionLabel);
-            btn.setTextSize(14);
-            btn.setTextColor(Color.WHITE);
-            btn.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-            btn.setPadding(dp(16), dp(9), dp(16), dp(9));
-            GradientDrawable bbg = new GradientDrawable();
-            bbg.setCornerRadius(dp(16));
-            bbg.setColor(accent);
-            btn.setBackground(bbg);
-            btn.setOnClickListener(v -> action.run());
             LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             blp.topMargin = dp(6);
-            row.addView(btn, blp);
+            row.addView(makeActionButton(actionLabel, action), blp);
         }
-
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(8);
         chat.addView(row, lp);
         scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
         return row;
+    }
+
+    /** A finished conversion: time, text and the Download / Share buttons. */
+    private void addResultView(long time, String text, final ArrayList<File> files, final String mime) {
+        Context ctx = getContext();
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setGravity(Gravity.START);
+
+        TextView when = new TextView(ctx);
+        when.setText(new SimpleDateFormat("d MMM, HH:mm", Locale.getDefault()).format(new Date(time)));
+        when.setTextSize(11);
+        when.setTextColor(withAlpha(textColor, 0x99));
+        when.setPadding(dp(8), 0, 0, dp(2));
+        row.addView(when, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        row.addView(makeBubble(text, false), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        if (!files.isEmpty()) {
+            LinearLayout buttons = new LinearLayout(ctx);
+            buttons.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams first = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            first.rightMargin = dp(8);
+            buttons.addView(makeActionButton(tr("Yuklash", "\u0421\u043a\u0430\u0447\u0430\u0442\u044c", "Download"), () -> downloadFiles(files)), first);
+            buttons.addView(makeActionButton(tr("Ulashish", "\u041f\u043e\u0434\u0435\u043b\u0438\u0442\u044c\u0441\u044f", "Share"), () -> shareFiles(files, mime)),
+                    new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            blp.topMargin = dp(6);
+            row.addView(buttons, blp);
+        }
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(10);
+        chat.addView(row, lp);
+        scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
     }
 
     private void showStatus(String text) {
@@ -386,367 +399,202 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
         });
     }
 
-    private void sayWithShare(String text, ArrayList<File> files, String mime) {
+    /** Shows a finished conversion and keeps it in the chat history. */
+    private void sayResult(final String text, final ArrayList<File> files, final String mime) {
         AndroidUtilities.runOnUIThread(() -> {
             clearStatus();
-            addMessage(text, false, tr("Ulashish / saqlash", "\u041f\u043e\u0434\u0435\u043b\u0438\u0442\u044c\u0441\u044f / \u0441\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u044c", "Share / save"), () -> shareFiles(files, mime));
+            long now = System.currentTimeMillis();
+            addHistory(now, text, files, mime);
+            addResultView(now, text, files, mime);
             busy = false;
         });
     }
 
-    /* ---------------- text commands ---------------- */
+    /* ---------------- chat history (kept between visits) ---------------- */
 
-    private void runText(String s) {
-        addMessage(s, true, null, null);
-        handleCommand(s);
+    private SharedPreferences prefs() {
+        return getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    private void onSend() {
-        String s = input.getText().toString().trim();
-        if (s.isEmpty()) {
-            return;
+    private File baseDir() {
+        File dir = new File(getContext().getFilesDir(), "cache");
+        dir.mkdirs();
+        return dir;
+    }
+
+    private static void deleteRecursive(File f) {
+        File[] kids = f.listFiles();
+        if (kids != null) {
+            for (File k : kids) {
+                deleteRecursive(k);
+            }
         }
-        input.setText("");
-        addMessage(s, true, null, null);
-        handleCommand(s);
+        f.delete();
     }
 
-    private void handleCommand(String s) {
-        String low = s.toLowerCase(Locale.ROOT);
-        int sp = low.indexOf(' ');
-        String cmd = sp < 0 ? low : low.substring(0, sp);
-        String rest = sp < 0 ? "" : s.substring(sp + 1).trim();
-        switch (canon(cmd)) {
-            case "task":
-                if (rest.isEmpty()) {
-                    addMessage(tr("Vazifa matnini yozing. Masalan: vazifa Dori ichish", "\u041d\u0430\u043f\u0438\u0448\u0438\u0442\u0435 \u0442\u0435\u043a\u0441\u0442 \u0437\u0430\u0434\u0430\u0447\u0438. \u041d\u0430\u043f\u0440\u0438\u043c\u0435\u0440: \u0437\u0430\u0434\u0430\u0447\u0430 \u0412\u044b\u043f\u0438\u0442\u044c \u043b\u0435\u043a\u0430\u0440\u0441\u0442\u0432\u043e", "Write the task text. For example: task Buy bread"), false, null, null);
-                } else {
-                    addMessage(addTask(rest), false, null, null);
-                }
-                break;
-            case "tasks":
-                addMessage(listTasks(), false, null, null);
-                break;
-            case "debt":
-                if (rest.isEmpty()) {
-                    addMessage(tr("Masalan: qarz Ali 50000  (Ali menga qarz)\nyoki: qarz Ali 50000 men  (men Aliga qarzdorman)\n$ yoki usd yozsangiz dollar bo'ladi.", "\u041d\u0430\u043f\u0440\u0438\u043c\u0435\u0440: \u0434\u043e\u043b\u0433 \u0410\u043b\u0438 50000  (\u0410\u043b\u0438 \u0434\u043e\u043b\u0436\u0435\u043d \u043c\u043d\u0435)\n\u0438\u043b\u0438: \u0434\u043e\u043b\u0433 \u0410\u043b\u0438 50000 \u044f  (\u044f \u0434\u043e\u043b\u0436\u0435\u043d \u0410\u043b\u0438)\n\u0415\u0441\u043b\u0438 \u0434\u043e\u0431\u0430\u0432\u0438\u0442\u044c $ \u0438\u043b\u0438 usd, \u0441\u0443\u043c\u043c\u0430 \u0431\u0443\u0434\u0435\u0442 \u0432 \u0434\u043e\u043b\u043b\u0430\u0440\u0430\u0445.", "For example: debt Ali 50000  (Ali owes me)\nor: debt Ali 50000 me  (I owe Ali)\nAdd $ or usd for dollars."), false, null, null);
-                } else {
-                    addMessage(addDebt(rest), false, null, null);
-                }
-                break;
-            case "debts":
-                addMessage(listDebts(), false, null, null);
-                break;
-            case "exp":
-                if (rest.isEmpty()) {
-                    addMessage(tr("Masalan: xarajat 25000 non", "\u041d\u0430\u043f\u0440\u0438\u043c\u0435\u0440: \u0440\u0430\u0441\u0445\u043e\u0434 25000 \u0445\u043b\u0435\u0431", "For example: expense 25000 bread"), false, null, null);
-                } else {
-                    addMessage(addExpense(rest), false, null, null);
-                }
-                break;
-            case "exps":
-                addMessage(listExpenses(), false, null, null);
-                break;
-            default:
-                addMessage(tr("Buyruqlar:\n\u2022 vazifa <matn>\n\u2022 qarz <ism> <summa> [men] [$]\n\u2022 xarajat <summa> <izoh>\n\u2022 vazifalar, qarzlar, xarajatlar: ro'yxat\n\nPDF ishlari uchun pastdagi tugmalardan foydalaning.", "\u041a\u043e\u043c\u0430\u043d\u0434\u044b:\n\u2022 \u0437\u0430\u0434\u0430\u0447\u0430 <\u0442\u0435\u043a\u0441\u0442>\n\u2022 \u0434\u043e\u043b\u0433 <\u0438\u043c\u044f> <\u0441\u0443\u043c\u043c\u0430> [\u044f] [$]\n\u2022 \u0440\u0430\u0441\u0445\u043e\u0434 <\u0441\u0443\u043c\u043c\u0430> <\u0437\u0430\u043c\u0435\u0442\u043a\u0430>\n\u2022 \u0437\u0430\u0434\u0430\u0447\u0438, \u0434\u043e\u043b\u0433\u0438, \u0440\u0430\u0441\u0445\u043e\u0434\u044b: \u0441\u043f\u0438\u0441\u043a\u0438\n\n\u0414\u043b\u044f \u0440\u0430\u0431\u043e\u0442\u044b \u0441 PDF \u0438\u0441\u043f\u043e\u043b\u044c\u0437\u0443\u0439\u0442\u0435 \u043a\u043d\u043e\u043f\u043a\u0438 \u0432\u043d\u0438\u0437\u0443.", "Commands:\n\u2022 task <text>\n\u2022 debt <name> <amount> [me] [$]\n\u2022 expense <amount> <note>\n\u2022 tasks, debts, expenses: lists\n\nFor PDF work, use the buttons below."), false, null, null);
-                break;
-        }
-    }
-
-    private static int todayKey() {
-        Calendar c = Calendar.getInstance();
-        return c.get(Calendar.YEAR) * 10000 + (c.get(Calendar.MONTH) + 1) * 100 + c.get(Calendar.DAY_OF_MONTH);
-    }
-
-    private static String grouped(long value) {
-        return String.format(Locale.US, "%,d", value).replace(',', ' ');
-    }
-
-    /** Parses numbers such as 50000, 50.000, 50k, 2mln. Returns -1 when it is not a number. */
-    private static long numberOf(String token) {
+    private void loadHistory() {
+        final HashSet<String> keep = new HashSet<>();
         try {
-            String s = token.toLowerCase(Locale.ROOT).replace("$", "").replace("_", "").replace(",", "");
-            long mult = 1;
-            if (s.endsWith("mln")) {
-                mult = 1000000L;
-                s = s.substring(0, s.length() - 3);
-            } else if (s.endsWith("k")) {
-                mult = 1000L;
-                s = s.substring(0, s.length() - 1);
-            } else if (s.endsWith("m")) {
-                mult = 1000000L;
-                s = s.substring(0, s.length() - 1);
-            }
-            if (s.isEmpty()) {
-                return -1;
-            }
-            if (s.matches("\\d{1,3}(\\.\\d{3})+")) {
-                s = s.replace(".", "");
-            }
-            if (!s.matches("\\d+(\\.\\d+)?")) {
-                return -1;
-            }
-            return Math.round(Double.parseDouble(s) * mult);
-        } catch (Exception e) {
-            return -1;
-        }
-    }
-
-    private String addTask(String text) {
-        try {
-            SharedPreferences p = getContext().getSharedPreferences("taqvim_daily", Context.MODE_PRIVATE);
-            JSONArray array = new JSONArray(p.getString("tasks", "[]"));
-            if (array.length() >= 100) {
-                return tr("Vazifalar to'lgan (eng ko'pi 100 ta). Avval ba'zilarini o'chiring.", "\u0421\u043f\u0438\u0441\u043e\u043a \u0437\u0430\u0434\u0430\u0447 \u0437\u0430\u043f\u043e\u043b\u043d\u0435\u043d (\u043c\u0430\u043a\u0441\u0438\u043c\u0443\u043c 100). \u0421\u043d\u0430\u0447\u0430\u043b\u0430 \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u043d\u0435\u043a\u043e\u0442\u043e\u0440\u044b\u0435.", "Task list is full (max 100). Delete some first.");
-            }
-            if (text.length() > 120) {
-                text = text.substring(0, 120);
-            }
-            JSONObject o = new JSONObject();
-            o.put("id", String.valueOf(System.nanoTime()));
-            o.put("text", text);
-            o.put("created", todayKey());
-            array.put(o);
-            p.edit().putString("tasks", array.toString()).apply();
-            return tr("Vazifa qo'shildi: ", "\u0417\u0430\u0434\u0430\u0447\u0430 \u0434\u043e\u0431\u0430\u0432\u043b\u0435\u043d\u0430: ", "Task added: ") + text + "\n" + tr("Uni Kundalik \u2192 Vazifalar bo'limida ko'rasiz.", "\u0415\u0451 \u043c\u043e\u0436\u043d\u043e \u0443\u0432\u0438\u0434\u0435\u0442\u044c \u0432 \u0440\u0430\u0437\u0434\u0435\u043b\u0435 \u0414\u043d\u0435\u0432\u043d\u0438\u043a \u2192 \u0417\u0430\u0434\u0430\u0447\u0438.", "You can see it in Kundalik \u2192 Vazifalar (tasks).");
-        } catch (Exception e) {
-            return tr("Vazifa saqlanmadi, qayta urinib ko'ring.", "\u0417\u0430\u0434\u0430\u0447\u0430 \u043d\u0435 \u0441\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u0430, \u043f\u043e\u043f\u0440\u043e\u0431\u0443\u0439\u0442\u0435 \u0435\u0449\u0451 \u0440\u0430\u0437.", "Task was not saved, please try again.");
-        }
-    }
-
-    private String listTasks() {
-        try {
-            SharedPreferences p = getContext().getSharedPreferences("taqvim_daily", Context.MODE_PRIVATE);
-            JSONArray array = new JSONArray(p.getString("tasks", "[]"));
-            if (array.length() == 0) {
-                return tr("Hali vazifa yo'q. Masalan yozing: vazifa Dori ichish", "\u0417\u0430\u0434\u0430\u0447 \u043f\u043e\u043a\u0430 \u043d\u0435\u0442. \u041d\u0430\u043f\u0440\u0438\u043c\u0435\u0440: \u0437\u0430\u0434\u0430\u0447\u0430 \u0412\u044b\u043f\u0438\u0442\u044c \u043b\u0435\u043a\u0430\u0440\u0441\u0442\u0432\u043e", "No tasks yet. For example: task Buy bread");
-            }
-            JSONObject marks = new JSONObject(p.getString("marks", "{}"));
-            JSONObject today = marks.optJSONObject(String.valueOf(todayKey()));
-            StringBuilder sb = new StringBuilder(tr("Vazifalar:", "\u0417\u0430\u0434\u0430\u0447\u0438:", "Tasks:") + "\n");
-            int shown = Math.min(array.length(), 20);
-            for (int i = 0; i < shown; i++) {
-                JSONObject o = array.getJSONObject(i);
-                int mark = today == null ? 0 : today.optInt(o.optString("id"), 0);
-                sb.append(mark == 1 ? "\u2705 " : "\u2B1C ").append(o.optString("text")).append('\n');
-            }
-            if (array.length() > shown) {
-                sb.append(tr("... va yana ", "... \u0438 \u0435\u0449\u0451 ", "... and ")).append(array.length() - shown).append(tr(" ta", "", " more"));
-            }
-            return sb.toString().trim();
-        } catch (Exception e) {
-            return tr("Vazifalarni o'qib bo'lmadi.", "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u0440\u043e\u0447\u0438\u0442\u0430\u0442\u044c \u0437\u0430\u0434\u0430\u0447\u0438.", "Could not read tasks.");
-        }
-    }
-
-    private String addDebt(String rest) {
-        String[] tok = rest.split("\\s+");
-        int numIndex = -1;
-        long amount = -1;
-        for (int i = 0; i < tok.length; i++) {
-            long n = numberOf(tok[i]);
-            if (n > 0) {
-                numIndex = i;
-                amount = n;
-                break;
-            }
-        }
-        if (numIndex <= 0 || amount <= 0) {
-            return tr("Ism va summani yozing. Masalan: qarz Ali 50000", "\u041d\u0430\u043f\u0438\u0448\u0438\u0442\u0435 \u0438\u043c\u044f \u0438 \u0441\u0443\u043c\u043c\u0443. \u041d\u0430\u043f\u0440\u0438\u043c\u0435\u0440: \u0434\u043e\u043b\u0433 \u0410\u043b\u0438 50000", "Write a name and an amount. For example: debt Ali 50000");
-        }
-        StringBuilder who = new StringBuilder();
-        for (int i = 0; i < numIndex; i++) {
-            if (who.length() > 0) {
-                who.append(' ');
-            }
-            who.append(tok[i]);
-        }
-        String cur = tok[numIndex].contains("$") ? "USD" : "UZS";
-        int dir = 1;
-        for (int i = numIndex + 1; i < tok.length; i++) {
-            String w = tok[i].toLowerCase(Locale.ROOT);
-            if (isThousand(w)) {
-                amount *= 1000L;
-            } else if (isMillion(w)) {
-                amount *= 1000000L;
-            } else if (isDollar(w)) {
-                cur = "USD";
-            } else if (isMe(w)) {
-                dir = -1;
-            }
-        }
-        if (amount > 999999999999L) {
-            return tr("Summa juda katta.", "\u0421\u0443\u043c\u043c\u0430 \u0441\u043b\u0438\u0448\u043a\u043e\u043c \u0431\u043e\u043b\u044c\u0448\u0430\u044f.", "The amount is too large.");
-        }
-        String name = who.toString();
-        if (name.length() > 60) {
-            name = name.substring(0, 60);
-        }
-        try {
-            SharedPreferences p = getContext().getSharedPreferences("taqvim_debts", Context.MODE_PRIVATE);
-            JSONArray array = new JSONArray(p.getString("list", "[]"));
-            if (array.length() >= 300) {
-                return tr("Qarzlar to'lgan (eng ko'pi 300 ta).", "\u0421\u043f\u0438\u0441\u043e\u043a \u0434\u043e\u043b\u0433\u043e\u0432 \u0437\u0430\u043f\u043e\u043b\u043d\u0435\u043d (\u043c\u0430\u043a\u0441\u0438\u043c\u0443\u043c 300).", "Debt list is full (max 300).");
-            }
-            JSONObject o = new JSONObject();
-            o.put("id", String.valueOf(System.nanoTime()));
-            o.put("who", name);
-            o.put("amount", amount);
-            o.put("cur", cur);
-            o.put("dir", dir);
-            o.put("due", 0);
-            o.put("paid", false);
-            array.put(o);
-            p.edit().putString("list", array.toString()).apply();
-            String sum = "USD".equals(cur) ? "$" + grouped(amount) : grouped(amount) + " " + cur();
-            String head = dir > 0
-                    ? tr(name + " sizga qarz: ", name + " \u0434\u043e\u043b\u0436\u0435\u043d \u0432\u0430\u043c: ", name + " owes you: ")
-                    : tr("Siz " + name + "ga qarzdorsiz: ", "\u0412\u044b \u0434\u043e\u043b\u0436\u043d\u044b " + name + ": ", "You owe " + name + ": ");
-            return head + sum + "\n"
-                    + tr("Muddatni Kundalik \u2192 Qarzlar bo'limida qo'yishingiz mumkin.", "\u0421\u0440\u043e\u043a \u043c\u043e\u0436\u043d\u043e \u0437\u0430\u0434\u0430\u0442\u044c \u0432 \u0440\u0430\u0437\u0434\u0435\u043b\u0435 \u0414\u043d\u0435\u0432\u043d\u0438\u043a \u2192 \u0414\u043e\u043b\u0433\u0438.", "You can set a due date in Kundalik \u2192 Qarzlar (debts).");
-        } catch (Exception e) {
-            return tr("Qarz saqlanmadi, qayta urinib ko'ring.", "\u0414\u043e\u043b\u0433 \u043d\u0435 \u0441\u043e\u0445\u0440\u0430\u043d\u0451\u043d, \u043f\u043e\u043f\u0440\u043e\u0431\u0443\u0439\u0442\u0435 \u0435\u0449\u0451 \u0440\u0430\u0437.", "Debt was not saved, please try again.");
-        }
-    }
-
-    private String listDebts() {
-        try {
-            SharedPreferences p = getContext().getSharedPreferences("taqvim_debts", Context.MODE_PRIVATE);
-            JSONArray array = new JSONArray(p.getString("list", "[]"));
-            StringBuilder sb = new StringBuilder();
-            long owedToMe = 0;
-            long iOwe = 0;
-            int count = 0;
-            for (int i = 0; i < array.length(); i++) {
-                JSONObject o = array.getJSONObject(i);
-                if (o.optBoolean("paid", false)) {
+            long now = System.currentTimeMillis();
+            JSONArray arr = new JSONArray(prefs().getString(KEY_HIST, "[]"));
+            JSONArray fresh = new JSONArray();
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                long t = o.optLong("t", 0);
+                if (now - t > KEEP_MS) {
+                    removeEntryFiles(o);
                     continue;
                 }
-                count++;
-                boolean usd = "USD".equals(o.optString("cur", "UZS"));
-                long amount = o.optLong("amount", 0);
-                int dir = o.optInt("dir", 1) >= 0 ? 1 : -1;
-                if (!usd) {
-                    if (dir > 0) {
-                        owedToMe += amount;
-                    } else {
-                        iOwe += amount;
+                fresh.put(o);
+                ArrayList<File> files = new ArrayList<>();
+                JSONArray fa = o.optJSONArray("files");
+                if (fa != null) {
+                    for (int j = 0; j < fa.length(); j++) {
+                        String rel = fa.getString(j);
+                        if (rel.contains("..")) {
+                            continue;
+                        }
+                        File f = new File(baseDir(), rel);
+                        if (f.isFile()) {
+                            files.add(f);
+                            keep.add(f.getParentFile().getName());
+                        }
                     }
                 }
-                if (count <= 15) {
-                    sb.append(dir > 0 ? "\u2B06 " : "\u2B07 ").append(o.optString("who")).append(": ")
-                            .append(usd ? "$" + grouped(amount) : grouped(amount) + " " + cur()).append('\n');
+                String text = o.optString("text");
+                if (files.isEmpty()) {
+                    text = text + "\n" + tr("(fayl endi yo'q)", "(\u0444\u0430\u0439\u043b\u0430 \u0431\u043e\u043b\u044c\u0448\u0435 \u043d\u0435\u0442)", "(the file is no longer there)");
                 }
+                addResultView(t, text, files, o.optString("mime", MIME_PDF));
             }
-            if (count == 0) {
-                return tr("To'lanmagan qarz yo'q.", "\u041d\u0435\u043e\u043f\u043b\u0430\u0447\u0435\u043d\u043d\u044b\u0445 \u0434\u043e\u043b\u0433\u043e\u0432 \u043d\u0435\u0442.", "No unpaid debts.");
+            if (fresh.length() != arr.length()) {
+                prefs().edit().putString(KEY_HIST, fresh.toString()).apply();
             }
-            String head = tr("Qarzlar (\u2b06 menga, \u2b07 men):", "\u0414\u043e\u043b\u0433\u0438 (\u2b06 \u043c\u043d\u0435, \u2b07 \u044f):", "Debts (\u2b06 owed to me, \u2b07 I owe):") + "\n";
-            String tail = "\n" + tr("Jami so'mda: menga ", "\u0418\u0442\u043e\u0433\u043e \u0432 \u0441\u0443\u043c\u0430\u0445: \u043c\u043d\u0435 ", "Total in UZS: owed to me ") + grouped(owedToMe) + tr(", men ", ", \u044f ", ", I owe ") + grouped(iOwe);
-            return head + sb.toString().trim() + (count > 15 ? "\n" + tr("... va yana ", "... \u0438 \u0435\u0449\u0451 ", "... and ") + (count - 15) + tr(" ta", "", " more") : "") + tail;
-        } catch (Exception e) {
-            return tr("Qarzlarni o'qib bo'lmadi.", "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u0440\u043e\u0447\u0438\u0442\u0430\u0442\u044c \u0434\u043e\u043b\u0433\u0438.", "Could not read debts.");
+        } catch (Exception ignored) {
         }
+        // delete leftovers (old test files, half-finished work); a fresh folder is left alone
+        new Thread(() -> {
+            try {
+                File[] list = baseDir().listFiles();
+                if (list == null) {
+                    return;
+                }
+                long limit = System.currentTimeMillis() - 10L * 60 * 1000;
+                for (File f : list) {
+                    String n = f.getName();
+                    if (!n.startsWith("Fast_") || f.lastModified() > limit) {
+                        continue;
+                    }
+                    if (f.isDirectory()) {
+                        if (!keep.contains(n)) {
+                            deleteRecursive(f);
+                        }
+                    } else {
+                        f.delete();
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }).start();
     }
 
-    private String addExpense(String rest) {
-        String[] tok = rest.split("\\s+");
-        int numIndex = -1;
-        long amount = -1;
-        for (int i = 0; i < tok.length; i++) {
-            long n = numberOf(tok[i]);
-            if (n > 0) {
-                numIndex = i;
-                amount = n;
-                break;
-            }
-        }
-        if (numIndex < 0 || amount <= 0) {
-            return tr("Summani yozing. Masalan: xarajat 25000 non", "\u041d\u0430\u043f\u0438\u0448\u0438\u0442\u0435 \u0441\u0443\u043c\u043c\u0443. \u041d\u0430\u043f\u0440\u0438\u043c\u0435\u0440: \u0440\u0430\u0441\u0445\u043e\u0434 25000 \u0445\u043b\u0435\u0431", "Write an amount. For example: expense 25000 bread");
-        }
-        StringBuilder note = new StringBuilder();
-        for (int i = 0; i < tok.length; i++) {
-            if (i == numIndex) {
-                continue;
-            }
-            String w = tok[i].toLowerCase(Locale.ROOT);
-            if (i == numIndex + 1 && isThousand(w)) {
-                amount *= 1000L;
-                continue;
-            }
-            if (i == numIndex + 1 && isMillion(w)) {
-                amount *= 1000000L;
-                continue;
-            }
-            if (note.length() > 0) {
-                note.append(' ');
-            }
-            note.append(tok[i]);
-        }
+    private void addHistory(long time, String text, ArrayList<File> files, String mime) {
         try {
-            SharedPreferences p = getContext().getSharedPreferences("taqvim_yordamchi", Context.MODE_PRIVATE);
-            JSONArray array = new JSONArray(p.getString("exp", "[]"));
-            JSONArray trimmed = array;
-            if (array.length() >= 2000) {
-                trimmed = new JSONArray();
-                for (int i = array.length() - 1500; i < array.length(); i++) {
-                    trimmed.put(array.get(i));
-                }
-            }
+            JSONArray arr = new JSONArray(prefs().getString(KEY_HIST, "[]"));
             JSONObject o = new JSONObject();
-            o.put("t", System.currentTimeMillis());
-            o.put("a", amount);
-            String n = note.toString();
-            o.put("n", n.length() > 60 ? n.substring(0, 60) : n);
-            trimmed.put(o);
-            p.edit().putString("exp", trimmed.toString()).apply();
-            return tr("Xarajat yozildi: ", "\u0420\u0430\u0441\u0445\u043e\u0434 \u0437\u0430\u043f\u0438\u0441\u0430\u043d: ", "Expense saved: ") + grouped(amount) + " " + cur() + (n.isEmpty() ? "" : " (" + n + ")");
-        } catch (Exception e) {
-            return tr("Xarajat saqlanmadi, qayta urinib ko'ring.", "\u0420\u0430\u0441\u0445\u043e\u0434 \u043d\u0435 \u0441\u043e\u0445\u0440\u0430\u043d\u0451\u043d, \u043f\u043e\u043f\u0440\u043e\u0431\u0443\u0439\u0442\u0435 \u0435\u0449\u0451 \u0440\u0430\u0437.", "Expense was not saved, please try again.");
+            o.put("t", time);
+            o.put("text", text);
+            o.put("mime", mime);
+            JSONArray fa = new JSONArray();
+            for (File f : files) {
+                fa.put(f.getParentFile().getName() + "/" + f.getName());
+            }
+            o.put("files", fa);
+            arr.put(o);
+            while (arr.length() > MAX_HISTORY) {
+                removeEntryFiles(arr.getJSONObject(0));
+                arr.remove(0);
+            }
+            while (arr.length() > 1 && historyBytes(arr) > MAX_HISTORY_BYTES) {
+                removeEntryFiles(arr.getJSONObject(0));
+                arr.remove(0);
+            }
+            prefs().edit().putString(KEY_HIST, arr.toString()).apply();
+        } catch (Exception ignored) {
         }
     }
 
-    private String listExpenses() {
+    private long historyBytes(JSONArray arr) {
+        long total = 0;
         try {
-            SharedPreferences p = getContext().getSharedPreferences("taqvim_yordamchi", Context.MODE_PRIVATE);
-            JSONArray array = new JSONArray(p.getString("exp", "[]"));
-            if (array.length() == 0) {
-                return tr("Hali xarajat yo'q. Masalan yozing: xarajat 25000 non", "\u0420\u0430\u0441\u0445\u043e\u0434\u043e\u0432 \u043f\u043e\u043a\u0430 \u043d\u0435\u0442. \u041d\u0430\u043f\u0440\u0438\u043c\u0435\u0440: \u0440\u0430\u0441\u0445\u043e\u0434 25000 \u0445\u043b\u0435\u0431", "No expenses yet. For example: expense 25000 bread");
-            }
-            Calendar now = Calendar.getInstance();
-            Calendar startDay = (Calendar) now.clone();
-            startDay.set(Calendar.HOUR_OF_DAY, 0);
-            startDay.set(Calendar.MINUTE, 0);
-            startDay.set(Calendar.SECOND, 0);
-            startDay.set(Calendar.MILLISECOND, 0);
-            Calendar startMonth = (Calendar) startDay.clone();
-            startMonth.set(Calendar.DAY_OF_MONTH, 1);
-            long today = 0;
-            long month = 0;
-            for (int i = 0; i < array.length(); i++) {
-                JSONObject o = array.getJSONObject(i);
-                long t = o.optLong("t", 0);
-                long a = o.optLong("a", 0);
-                if (t >= startMonth.getTimeInMillis()) {
-                    month += a;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONArray fa = arr.getJSONObject(i).optJSONArray("files");
+                if (fa == null) {
+                    continue;
                 }
-                if (t >= startDay.getTimeInMillis()) {
-                    today += a;
+                for (int j = 0; j < fa.length(); j++) {
+                    String rel = fa.getString(j);
+                    if (!rel.contains("..")) {
+                        total += new File(baseDir(), rel).length();
+                    }
                 }
             }
-            StringBuilder sb = new StringBuilder();
-            sb.append(tr("Bugun: ", "\u0421\u0435\u0433\u043e\u0434\u043d\u044f: ", "Today: ")).append(grouped(today)).append(" ").append(cur()).append("\n");
-            sb.append(tr("Shu oy: ", "\u0412 \u044d\u0442\u043e\u043c \u043c\u0435\u0441\u044f\u0446\u0435: ", "This month: ")).append(grouped(month)).append(" ").append(cur()).append("\n\n").append(tr("Oxirgilari:", "\u041f\u043e\u0441\u043b\u0435\u0434\u043d\u0438\u0435:", "Latest:")).append("\n");
-            SimpleDateFormat f = new SimpleDateFormat("d MMM HH:mm", Locale.getDefault());
-            for (int i = array.length() - 1, shown = 0; i >= 0 && shown < 5; i--, shown++) {
-                JSONObject o = array.getJSONObject(i);
-                sb.append(f.format(new Date(o.optLong("t", 0)))).append("  ").append(grouped(o.optLong("a", 0)))
-                        .append(o.optString("n").isEmpty() ? "" : "  " + o.optString("n")).append('\n');
-            }
-            return sb.toString().trim();
-        } catch (Exception e) {
-            return tr("Xarajatlarni o'qib bo'lmadi.", "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u0440\u043e\u0447\u0438\u0442\u0430\u0442\u044c \u0440\u0430\u0441\u0445\u043e\u0434\u044b.", "Could not read expenses.");
+        } catch (Exception ignored) {
         }
+        return total;
+    }
+
+    private void removeEntryFiles(JSONObject o) {
+        try {
+            JSONArray fa = o.optJSONArray("files");
+            if (fa == null) {
+                return;
+            }
+            for (int j = 0; j < fa.length(); j++) {
+                String rel = fa.getString(j);
+                if (rel.contains("..")) {
+                    continue;
+                }
+                File f = new File(baseDir(), rel);
+                File parent = f.getParentFile();
+                f.delete();
+                if (parent != null && !parent.equals(baseDir())) {
+                    String[] left = parent.list();
+                    if (left == null || left.length == 0) {
+                        parent.delete();
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Called from the trash button of the page: removes all finished files and empties the chat. */
+    public void clearHistory() {
+        try {
+            JSONArray arr = new JSONArray(prefs().getString(KEY_HIST, "[]"));
+            for (int i = 0; i < arr.length(); i++) {
+                removeEntryFiles(arr.getJSONObject(i));
+            }
+        } catch (Exception ignored) {
+        }
+        prefs().edit().remove(KEY_HIST).apply();
+        if (!busy) {
+            try {
+                File[] list = baseDir().listFiles();
+                if (list != null) {
+                    for (File f : list) {
+                        if (f.getName().startsWith("Fast_")) {
+                            deleteRecursive(f);
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        chat.removeAllViews();
+        statusRow = null;
+        addMessage(welcomeText(), false, null, null);
     }
 
     /* ---------------- file picking ---------------- */
@@ -770,18 +618,26 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
                 hint = tr("Rasmlarni tanlang (tanlash tartibi sahifalar tartibi bo'ladi).", "\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u0444\u043e\u0442\u043e (\u043f\u043e\u0440\u044f\u0434\u043e\u043a \u0432\u044b\u0431\u043e\u0440\u0430 \u0431\u0443\u0434\u0435\u0442 \u043f\u043e\u0440\u044f\u0434\u043a\u043e\u043c \u0441\u0442\u0440\u0430\u043d\u0438\u0446).", "Choose images (the order you pick is the page order).");
                 break;
             case REQ_PDF_TO_IMAGES:
-                intent.setType("application/pdf");
+                intent.setType(MIME_PDF);
                 hint = tr("PDF faylni tanlang.", "\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 PDF-\u0444\u0430\u0439\u043b.", "Choose a PDF file.");
                 break;
+            case REQ_PDF_TO_WORD:
+                intent.setType(MIME_PDF);
+                hint = tr("PDF faylni tanlang. Matni Word fayliga o'tadi.", "\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 PDF-\u0444\u0430\u0439\u043b. \u0415\u0433\u043e \u0442\u0435\u043a\u0441\u0442 \u043f\u0435\u0440\u0435\u0439\u0434\u0451\u0442 \u0432 Word.", "Choose a PDF file. Its text goes into a Word file.");
+                break;
             case REQ_MERGE:
-                intent.setType("application/pdf");
+                intent.setType(MIME_PDF);
                 intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                 hint = tr("Birlashtiriladigan PDF fayllarni tanlang (kamida 2 ta).", "\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 PDF-\u0444\u0430\u0439\u043b\u044b \u0434\u043b\u044f \u043e\u0431\u044a\u0435\u0434\u0438\u043d\u0435\u043d\u0438\u044f (\u043c\u0438\u043d\u0438\u043c\u0443\u043c 2).", "Choose the PDF files to merge (at least 2).");
                 break;
+            case REQ_EXCEL_TO_WORD:
+                intent.setType("*/*");
+                intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{MIME_XLSX});
+                hint = tr("Excel (.xlsx) faylni tanlang.", "\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u0444\u0430\u0439\u043b Excel (.xlsx).", "Choose an Excel (.xlsx) file.");
+                break;
             default:
                 intent.setType("*/*");
-                intent.putExtra(Intent.EXTRA_MIME_TYPES,
-                        new String[]{"application/vnd.openxmlformats-officedocument.wordprocessingml.document"});
+                intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{MIME_DOCX});
                 hint = tr("Word (.docx) faylni tanlang.", "\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u0444\u0430\u0439\u043b Word (.docx).", "Choose a Word (.docx) file.");
                 break;
         }
@@ -795,22 +651,7 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
         }
     }
 
-    /* ---------------- files and sharing ---------------- */
-
-    private File outDir() {
-        File dir = new File(getContext().getFilesDir(), "cache");
-        dir.mkdirs();
-        File[] old = dir.listFiles();
-        if (old != null) {
-            long limit = System.currentTimeMillis() - 2L * 24 * 60 * 60 * 1000;
-            for (File f : old) {
-                if (f.getName().startsWith("Fast_") && f.lastModified() < limit) {
-                    f.delete();
-                }
-            }
-        }
-        return dir;
-    }
+    /* ---------------- files, sharing and saving ---------------- */
 
     private static String stamp() {
         return new SimpleDateFormat("ddMM_HHmmss", Locale.US).format(new Date());
@@ -823,8 +664,56 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
         return Math.max(1, bytes / 1024) + " KB";
     }
 
+    private static String mimeOf(File f) {
+        String n = f.getName().toLowerCase(Locale.ROOT);
+        if (n.endsWith(".pdf")) {
+            return MIME_PDF;
+        }
+        if (n.endsWith(".png")) {
+            return MIME_PNG;
+        }
+        if (n.endsWith(".docx")) {
+            return MIME_DOCX;
+        }
+        if (n.endsWith(".xlsx")) {
+            return MIME_XLSX;
+        }
+        return "application/octet-stream";
+    }
+
+    /** A new folder for one result; the file inside keeps a clean name (report.docx). */
+    private File newResultDir() {
+        File dir = new File(baseDir(), "Fast_" + System.currentTimeMillis());
+        dir.mkdirs();
+        return dir;
+    }
+
+    /** Name of the picked file without its ending, safe to use in a new file name. */
+    private String baseName(Uri uri) {
+        String name = null;
+        try (Cursor c = getContext().getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                name = c.getString(0);
+            }
+        } catch (Throwable ignored) {
+        }
+        if (name == null || name.trim().isEmpty()) {
+            String seg = uri.getLastPathSegment();
+            name = seg == null ? "" : seg;
+        }
+        int dot = name.lastIndexOf('.');
+        if (dot > 0) {
+            name = name.substring(0, dot);
+        }
+        name = name.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_").trim();
+        if (name.length() > 60) {
+            name = name.substring(0, 60);
+        }
+        return name.isEmpty() ? tr("hujjat", "\u0434\u043e\u043a\u0443\u043c\u0435\u043d\u0442", "document") : name;
+    }
+
     private File copyToCache(Uri uri) throws IOException {
-        File f = new File(outDir(), "Fast_in_" + System.nanoTime() + ".tmp");
+        File f = new File(baseDir(), "Fast_in_" + System.nanoTime() + ".tmp");
         ContentResolver cr = getContext().getContentResolver();
         long total = 0;
         try (InputStream in = cr.openInputStream(uri); OutputStream out = new FileOutputStream(f)) {
@@ -845,6 +734,33 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
             throw e;
         }
         return f;
+    }
+
+    /** Whole file in memory; null when it is bigger than the limit. */
+    private byte[] readBytes(Uri uri, long limit) throws IOException {
+        try (InputStream in = getContext().getContentResolver().openInputStream(uri)) {
+            if (in == null) {
+                throw new IOException("no stream");
+            }
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+                if (out.size() > limit) {
+                    return null;
+                }
+            }
+            return out.toByteArray();
+        }
+    }
+
+    private InputStream openInput(Uri uri) throws IOException {
+        InputStream in = getContext().getContentResolver().openInputStream(uri);
+        if (in == null) {
+            throw new IOException("no stream");
+        }
+        return in;
     }
 
     private void shareFiles(ArrayList<File> files, String mime) {
@@ -872,6 +788,77 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
             activity.startActivity(Intent.createChooser(intent, tr("Yuborish yoki saqlash", "\u041e\u0442\u043f\u0440\u0430\u0432\u0438\u0442\u044c \u0438\u043b\u0438 \u0441\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u044c", "Send or save")));
         } catch (Exception e) {
             addMessage(tr("Ulashib bo'lmadi.", "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u043e\u0434\u0435\u043b\u0438\u0442\u044c\u0441\u044f.", "Could not share."), false, null, null);
+        }
+    }
+
+    /** "Download": copies the files into the Downloads folder of the phone (Download/FastMessenger). */
+    private void downloadFiles(final ArrayList<File> files) {
+        if (files == null || files.isEmpty()) {
+            return;
+        }
+        if (Build.VERSION.SDK_INT < 29) {
+            // old phones: the "send or save" window
+            shareFiles(files, mimeOf(files.get(0)));
+            return;
+        }
+        new Thread(() -> {
+            int saved = 0;
+            for (File f : files) {
+                if (saveToDownloads(f)) {
+                    saved++;
+                }
+            }
+            final int count = saved;
+            AndroidUtilities.runOnUIThread(() -> {
+                if (count == files.size()) {
+                    addMessage(tr("Yuklab olindi: telefondagi Yuklashlar (Downloads) papkasi, FastMessenger ichida.",
+                            "\u0421\u043a\u0430\u0447\u0430\u043d\u043e: \u043f\u0430\u043f\u043a\u0430 \u00ab\u0417\u0430\u0433\u0440\u0443\u0437\u043a\u0438\u00bb (Downloads) \u043d\u0430 \u0442\u0435\u043b\u0435\u0444\u043e\u043d\u0435, \u0432\u043d\u0443\u0442\u0440\u0438 FastMessenger.",
+                            "Saved: the Downloads folder of your phone, inside FastMessenger."), false, null, null);
+                } else {
+                    addMessage(tr("Hammasini yuklab bo'lmadi. \u00abUlashish\u00bb tugmasi orqali saqlab ko'ring.",
+                            "\u041d\u0435 \u0432\u0441\u0451 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0441\u043a\u0430\u0447\u0430\u0442\u044c. \u041f\u043e\u043f\u0440\u043e\u0431\u0443\u0439\u0442\u0435 \u043a\u043d\u043e\u043f\u043a\u0443 \u00ab\u041f\u043e\u0434\u0435\u043b\u0438\u0442\u044c\u0441\u044f\u00bb.",
+                            "Not everything could be saved. Try the Share button."), false, null, null);
+                }
+            });
+        }).start();
+    }
+
+    @RequiresApi(29)
+    private boolean saveToDownloads(File file) {
+        ContentResolver cr = getContext().getContentResolver();
+        Uri uri = null;
+        try {
+            ContentValues cv = new ContentValues();
+            cv.put(MediaStore.MediaColumns.DISPLAY_NAME, file.getName());
+            cv.put(MediaStore.MediaColumns.MIME_TYPE, mimeOf(file));
+            cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/FastMessenger");
+            cv.put(MediaStore.MediaColumns.IS_PENDING, 1);
+            uri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+            if (uri == null) {
+                return false;
+            }
+            try (OutputStream out = cr.openOutputStream(uri); InputStream in = new FileInputStream(file)) {
+                if (out == null) {
+                    throw new IOException("no stream");
+                }
+                byte[] buf = new byte[64 * 1024];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                }
+            }
+            ContentValues done = new ContentValues();
+            done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            cr.update(uri, done, null, null);
+            return true;
+        } catch (Throwable e) {
+            try {
+                if (uri != null) {
+                    cr.delete(uri, null, null);
+                }
+            } catch (Throwable ignored) {
+            }
+            return false;
         }
     }
 
@@ -941,6 +928,7 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
         }
         busy = true;
         showStatus(tr("Rasmlar PDF qilinmoqda, kuting...", "\u0424\u043e\u0442\u043e \u043f\u0440\u0435\u0432\u0440\u0430\u0449\u0430\u044e\u0442\u0441\u044f \u0432 PDF, \u043f\u043e\u0434\u043e\u0436\u0434\u0438\u0442\u0435...", "Converting images to PDF, please wait..."));
+        final String base = uris.size() == 1 ? baseName(uris.get(0)) : tr("rasmlar_", "\u0444\u043e\u0442\u043e_", "images_") + stamp();
         new Thread(() -> {
             PdfDocument doc = new PdfDocument();
             try {
@@ -974,15 +962,15 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
                     say(tr("Rasmlarni o'qib bo'lmadi.", "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u0440\u043e\u0447\u0438\u0442\u0430\u0442\u044c \u0444\u043e\u0442\u043e.", "Could not read the images."));
                     return;
                 }
-                File out = new File(outDir(), "Fast_rasmlar_" + stamp() + ".pdf");
+                File out = new File(newResultDir(), base + ".pdf");
                 try (FileOutputStream fo = new FileOutputStream(out)) {
                     doc.writeTo(fo);
                 }
                 ArrayList<File> files = new ArrayList<>();
                 files.add(out);
-                sayWithShare(ready() + out.getName() + "\n" + pages + pagesWord() + sizeText(out.length())
+                sayResult(ready() + out.getName() + "\n" + pages + pagesWord() + sizeText(out.length())
                         + (uris.size() > MAX_IMAGES ? "\n" + tr("(Faqat birinchi " + MAX_IMAGES + " ta rasm olindi)", "(\u0412\u0437\u044f\u0442\u043e \u0442\u043e\u043b\u044c\u043a\u043e \u043f\u0435\u0440\u0432\u044b\u0435 " + MAX_IMAGES + " \u0444\u043e\u0442\u043e)", "(Only the first " + MAX_IMAGES + " images were used)") : ""),
-                        files, "application/pdf");
+                        files, MIME_PDF);
             } catch (Throwable e) {
                 say(tr("PDF yaratilmadi. Rasmlar kamroq yoki kichikroq bo'lsa urinib ko'ring.", "PDF \u043d\u0435 \u0441\u043e\u0437\u0434\u0430\u043d. \u041f\u043e\u043f\u0440\u043e\u0431\u0443\u0439\u0442\u0435 \u043c\u0435\u043d\u044c\u0448\u0435 \u0438\u043b\u0438 \u043c\u0435\u043d\u044c\u0448\u0438\u0435 \u043f\u043e \u0440\u0430\u0437\u043c\u0435\u0440\u0443 \u0444\u043e\u0442\u043e.", "PDF was not created. Try fewer or smaller images."));
             } finally {
@@ -999,6 +987,7 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
         }
         busy = true;
         showStatus(tr("PDF rasmlarga aylantirilmoqda, kuting...", "PDF \u043f\u0440\u0435\u0432\u0440\u0430\u0449\u0430\u0435\u0442\u0441\u044f \u0432 \u0444\u043e\u0442\u043e, \u043f\u043e\u0434\u043e\u0436\u0434\u0438\u0442\u0435...", "Converting PDF to images, please wait..."));
+        final String base = baseName(uri);
         new Thread(() -> {
             File tmp = null;
             PdfRenderer renderer = null;
@@ -1007,7 +996,7 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
                 renderer = new PdfRenderer(ParcelFileDescriptor.open(tmp, ParcelFileDescriptor.MODE_READ_ONLY));
                 int total = renderer.getPageCount();
                 int count = Math.min(total, MAX_PDF_PAGES);
-                String st = stamp();
+                File dir = newResultDir();
                 ArrayList<File> files = new ArrayList<>();
                 for (int i = 0; i < count; i++) {
                     PdfRenderer.Page page = renderer.openPage(i);
@@ -1021,16 +1010,16 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
                     bmp.eraseColor(Color.WHITE);
                     page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
                     page.close();
-                    File out = new File(outDir(), "Fast_sahifa" + (i + 1) + "_" + st + ".png");
+                    File out = new File(dir, base + "_" + (i + 1) + ".png");
                     try (FileOutputStream fo = new FileOutputStream(out)) {
                         bmp.compress(Bitmap.CompressFormat.PNG, 100, fo);
                     }
                     bmp.recycle();
                     files.add(out);
                 }
-                sayWithShare(ready() + files.size() + tr(" ta rasm (PNG, yuqori sifat).", " \u0444\u043e\u0442\u043e (PNG, \u0432\u044b\u0441\u043e\u043a\u043e\u0435 \u043a\u0430\u0447\u0435\u0441\u0442\u0432\u043e).", " images (PNG, high quality).")
+                sayResult(ready() + files.size() + tr(" ta rasm (PNG, yuqori sifat).", " \u0444\u043e\u0442\u043e (PNG, \u0432\u044b\u0441\u043e\u043a\u043e\u0435 \u043a\u0430\u0447\u0435\u0441\u0442\u0432\u043e).", " images (PNG, high quality).")
                         + (total > count ? "\n" + tr("PDF da " + total + " sahifa bor, birinchi " + count + " tasi olindi.", "\u0412 PDF " + total + " \u0441\u0442\u0440., \u0432\u0437\u044f\u0442\u043e \u043f\u0435\u0440\u0432\u044b\u0435 " + count + ".", "The PDF has " + total + " pages, the first " + count + " were used.") : ""),
-                        files, "image/png");
+                        files, MIME_PNG);
             } catch (SecurityException e) {
                 say(tr("Bu PDF parol bilan himoyalangan, ochib bo'lmadi.", "\u042d\u0442\u043e\u0442 PDF \u0437\u0430\u0449\u0438\u0449\u0451\u043d \u043f\u0430\u0440\u043e\u043b\u0435\u043c, \u043e\u0442\u043a\u0440\u044b\u0442\u044c \u043d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c.", "This PDF is password-protected and cannot be opened."));
             } catch (Throwable e) {
@@ -1061,6 +1050,7 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
         }
         busy = true;
         showStatus(tr("PDF fayllar birlashtirilmoqda, kuting...", "PDF-\u0444\u0430\u0439\u043b\u044b \u043e\u0431\u044a\u0435\u0434\u0438\u043d\u044f\u044e\u0442\u0441\u044f, \u043f\u043e\u0434\u043e\u0436\u0434\u0438\u0442\u0435...", "Merging PDF files, please wait..."));
+        final String base = tr("birlashgan_", "\u043e\u0431\u044a\u0435\u0434\u0438\u043d\u0451\u043d\u043d\u044b\u0439_", "merged_") + stamp();
         new Thread(() -> {
             PdfDocument doc = new PdfDocument();
             try {
@@ -1103,15 +1093,15 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
                     say(tr("PDF fayllarni o'qib bo'lmadi.", "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u0440\u043e\u0447\u0438\u0442\u0430\u0442\u044c PDF-\u0444\u0430\u0439\u043b\u044b.", "Could not read the PDF files."));
                     return;
                 }
-                File out = new File(outDir(), "Fast_birlashgan_" + stamp() + ".pdf");
+                File out = new File(newResultDir(), base + ".pdf");
                 try (FileOutputStream fo = new FileOutputStream(out)) {
                     doc.writeTo(fo);
                 }
                 ArrayList<File> files = new ArrayList<>();
                 files.add(out);
-                sayWithShare(ready() + out.getName() + "\n" + pages + pagesWord() + sizeText(out.length())
+                sayResult(ready() + out.getName() + "\n" + pages + pagesWord() + sizeText(out.length())
                         + "\n" + tr("Eslatma: sahifalar rasm ko'rinishida saqlanadi (matnni belgilab bo'lmaydi, lekin ko'rinishi aynan o'sha).", "\u041f\u0440\u0438\u043c\u0435\u0447\u0430\u043d\u0438\u0435: \u0441\u0442\u0440\u0430\u043d\u0438\u0446\u044b \u0441\u043e\u0445\u0440\u0430\u043d\u044f\u044e\u0442\u0441\u044f \u043a\u0430\u043a \u043a\u0430\u0440\u0442\u0438\u043d\u043a\u0438 (\u0442\u0435\u043a\u0441\u0442 \u043d\u0435\u043b\u044c\u0437\u044f \u0432\u044b\u0434\u0435\u043b\u0438\u0442\u044c, \u043d\u043e \u0432\u044b\u0433\u043b\u044f\u0434\u0438\u0442 \u0442\u0430\u043a \u0436\u0435).", "Note: pages are saved as pictures (text cannot be selected, but it looks exactly the same)."),
-                        files, "application/pdf");
+                        files, MIME_PDF);
             } catch (SecurityException e) {
                 say(tr("Parol bilan himoyalangan PDF borligi uchun birlashtirib bo'lmadi.", "\u041e\u0431\u044a\u0435\u0434\u0438\u043d\u0438\u0442\u044c \u043d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c: \u0435\u0441\u0442\u044c PDF \u0441 \u043f\u0430\u0440\u043e\u043b\u0435\u043c.", "Cannot merge: one of the PDFs is password-protected."));
             } catch (Throwable e) {
@@ -1174,6 +1164,7 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
         }
         busy = true;
         showStatus(tr("Word PDF qilinmoqda, kuting...", "Word \u043f\u0440\u0435\u0432\u0440\u0430\u0449\u0430\u0435\u0442\u0441\u044f \u0432 PDF, \u043f\u043e\u0434\u043e\u0436\u0434\u0438\u0442\u0435...", "Converting Word to PDF, please wait..."));
+        final String base = baseName(uri);
         new Thread(() -> {
             File tmp = null;
             PdfDocument doc = new PdfDocument();
@@ -1227,15 +1218,15 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
                         break;
                     }
                 }
-                File out = new File(outDir(), "Fast_hujjat_" + stamp() + ".pdf");
+                File out = new File(newResultDir(), base + ".pdf");
                 try (FileOutputStream fo = new FileOutputStream(out)) {
                     doc.writeTo(fo);
                 }
                 ArrayList<File> files = new ArrayList<>();
                 files.add(out);
-                sayWithShare(ready() + out.getName() + "\n" + pageNo + pagesWord() + sizeText(out.length())
+                sayResult(ready() + out.getName() + "\n" + pageNo + pagesWord() + sizeText(out.length())
                         + "\n" + tr("Diqqat: faqat oddiy matn o'tadi. Rasm, jadval chiziqlari, shrift va rang saqlanmaydi.", "\u0412\u043d\u0438\u043c\u0430\u043d\u0438\u0435: \u043f\u0435\u0440\u0435\u043d\u043e\u0441\u0438\u0442\u0441\u044f \u0442\u043e\u043b\u044c\u043a\u043e \u043f\u0440\u043e\u0441\u0442\u043e\u0439 \u0442\u0435\u043a\u0441\u0442. \u041a\u0430\u0440\u0442\u0438\u043d\u043a\u0438, \u043b\u0438\u043d\u0438\u0438 \u0442\u0430\u0431\u043b\u0438\u0446, \u0448\u0440\u0438\u0444\u0442\u044b \u0438 \u0446\u0432\u0435\u0442\u0430 \u043d\u0435 \u0441\u043e\u0445\u0440\u0430\u043d\u044f\u044e\u0442\u0441\u044f.", "Note: only plain text is converted. Pictures, table lines, fonts and colors are not kept."),
-                        files, "application/pdf");
+                        files, MIME_PDF);
             } catch (Throwable e) {
                 say(tr("Word fayl PDF qilinmadi.", "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u0440\u0435\u0432\u0440\u0430\u0442\u0438\u0442\u044c Word \u0432 PDF.", "Could not convert the Word file to PDF."));
             } finally {
@@ -1243,6 +1234,149 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
                 if (tmp != null) {
                     tmp.delete();
                 }
+            }
+        }).start();
+    }
+
+    /* ---------------- 5. PDF -> Word (text only) ---------------- */
+
+    private void pdfToWord(final Uri uri) {
+        if (busy) {
+            return;
+        }
+        busy = true;
+        showStatus(tr("PDF Word qilinmoqda, kuting...", "PDF \u043f\u0440\u0435\u0432\u0440\u0430\u0449\u0430\u0435\u0442\u0441\u044f \u0432 Word, \u043f\u043e\u0434\u043e\u0436\u0434\u0438\u0442\u0435...", "Converting PDF to Word, please wait..."));
+        final String base = baseName(uri);
+        new Thread(() -> {
+            try {
+                byte[] data = readBytes(uri, MAX_PDF_TEXT_BYTES);
+                if (data == null) {
+                    say(tr("PDF juda katta (30 MB gacha bo'lsin).", "PDF \u0441\u043b\u0438\u0448\u043a\u043e\u043c \u0431\u043e\u043b\u044c\u0448\u043e\u0439 (\u0434\u043e 30 \u041c\u0411).", "The PDF is too big (up to 30 MB)."));
+                    return;
+                }
+                AssistantDocs.PdfResult res = AssistantDocs.extractPdfText(data);
+                data = null;
+                if (res.encrypted) {
+                    say(tr("Bu PDF parol bilan himoyalangan, ochib bo'lmadi.", "\u042d\u0442\u043e\u0442 PDF \u0437\u0430\u0449\u0438\u0449\u0451\u043d \u043f\u0430\u0440\u043e\u043b\u0435\u043c, \u043e\u0442\u043a\u0440\u044b\u0442\u044c \u043d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c.", "This PDF is password-protected and cannot be opened."));
+                    return;
+                }
+                boolean anyText = false;
+                for (String p : res.pages) {
+                    if (!p.trim().isEmpty()) {
+                        anyText = true;
+                        break;
+                    }
+                }
+                if (!anyText) {
+                    say(tr("PDF dan matn chiqmadi. Bu skaner qilingan (rasmli) PDF bo'lishi mumkin: unda matn emas, rasm bor.",
+                            "\u0422\u0435\u043a\u0441\u0442 \u0438\u0437 PDF \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d. \u0412\u043e\u0437\u043c\u043e\u0436\u043d\u043e, \u044d\u0442\u043e \u0441\u043a\u0430\u043d (\u043a\u0430\u0440\u0442\u0438\u043d\u043a\u0430): \u0432 \u043d\u0451\u043c \u043d\u0435\u0442 \u0442\u0435\u043a\u0441\u0442\u0430.",
+                            "No text found in the PDF. It may be a scan (a picture): it has no text inside."));
+                    return;
+                }
+                byte[] docx = AssistantDocs.writeDocx(AssistantDocs.pagesToParagraphs(res.pages));
+                File out = new File(newResultDir(), base + ".docx");
+                try (FileOutputStream fo = new FileOutputStream(out)) {
+                    fo.write(docx);
+                }
+                ArrayList<File> files = new ArrayList<>();
+                files.add(out);
+                sayResult(ready() + out.getName() + "\n" + res.pages.size() + pagesWord() + sizeText(out.length())
+                        + "\n" + tr("Diqqat: faqat matn o'tadi. Rasm, jadval va shakl saqlanmaydi. Murakkab PDF'larda matn tartibi biroz o'zgarishi mumkin.",
+                        "\u0412\u043d\u0438\u043c\u0430\u043d\u0438\u0435: \u043f\u0435\u0440\u0435\u043d\u043e\u0441\u0438\u0442\u0441\u044f \u0442\u043e\u043b\u044c\u043a\u043e \u0442\u0435\u043a\u0441\u0442. \u041a\u0430\u0440\u0442\u0438\u043d\u043a\u0438, \u0442\u0430\u0431\u043b\u0438\u0446\u044b \u0438 \u043e\u0444\u043e\u0440\u043c\u043b\u0435\u043d\u0438\u0435 \u043d\u0435 \u0441\u043e\u0445\u0440\u0430\u043d\u044f\u044e\u0442\u0441\u044f. \u0412 \u0441\u043b\u043e\u0436\u043d\u044b\u0445 PDF \u043f\u043e\u0440\u044f\u0434\u043e\u043a \u0442\u0435\u043a\u0441\u0442\u0430 \u043c\u043e\u0436\u0435\u0442 \u043d\u0435\u043c\u043d\u043e\u0433\u043e \u043e\u0442\u043b\u0438\u0447\u0430\u0442\u044c\u0441\u044f.",
+                        "Note: only text is converted. Pictures, tables and layout are not kept. In complex PDFs the text order may differ a little."),
+                        files, MIME_DOCX);
+            } catch (Throwable e) {
+                say(tr("PDF Word qilinmadi.", "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u0440\u0435\u0432\u0440\u0430\u0442\u0438\u0442\u044c PDF \u0432 Word.", "Could not convert the PDF to Word."));
+            }
+        }).start();
+    }
+
+    /* ---------------- 6. Word -> Excel ---------------- */
+
+    private void wordToExcel(final Uri uri) {
+        if (busy) {
+            return;
+        }
+        busy = true;
+        showStatus(tr("Word Excel qilinmoqda, kuting...", "Word \u043f\u0440\u0435\u0432\u0440\u0430\u0449\u0430\u0435\u0442\u0441\u044f \u0432 Excel, \u043f\u043e\u0434\u043e\u0436\u0434\u0438\u0442\u0435...", "Converting Word to Excel, please wait..."));
+        final String base = baseName(uri);
+        new Thread(() -> {
+            try {
+                List<List<String>> rows;
+                try (InputStream in = openInput(uri)) {
+                    rows = AssistantDocs.docxToRows(in);
+                }
+                if (rows.isEmpty()) {
+                    say(tr("Hujjatda matn yoki jadval topilmadi (yoki bu .docx fayl emas).", "\u0412 \u0434\u043e\u043a\u0443\u043c\u0435\u043d\u0442\u0435 \u043d\u0435\u0442 \u0442\u0435\u043a\u0441\u0442\u0430 \u0438\u043b\u0438 \u0442\u0430\u0431\u043b\u0438\u0446 (\u0438\u043b\u0438 \u044d\u0442\u043e \u043d\u0435 \u0444\u0430\u0439\u043b .docx).", "No text or tables found (or this is not a .docx file)."));
+                    return;
+                }
+                byte[] xlsx = AssistantDocs.writeXlsx(rows);
+                File out = new File(newResultDir(), base + ".xlsx");
+                try (FileOutputStream fo = new FileOutputStream(out)) {
+                    fo.write(xlsx);
+                }
+                ArrayList<File> files = new ArrayList<>();
+                files.add(out);
+                sayResult(ready() + out.getName() + "\n" + rows.size() + rowsWord() + sizeText(out.length())
+                        + "\n" + tr("Diqqat: jadvallar katakchalarga bo'linadi, oddiy matn esa har bir paragraf alohida qatorga tushadi. Rasm, shrift va rang saqlanmaydi.",
+                        "\u0412\u043d\u0438\u043c\u0430\u043d\u0438\u0435: \u0442\u0430\u0431\u043b\u0438\u0446\u044b \u0440\u0430\u0441\u043a\u043b\u0430\u0434\u044b\u0432\u0430\u044e\u0442\u0441\u044f \u043f\u043e \u044f\u0447\u0435\u0439\u043a\u0430\u043c, \u0430 \u043e\u0431\u044b\u0447\u043d\u044b\u0439 \u0442\u0435\u043a\u0441\u0442 \u0438\u0434\u0451\u0442 \u043f\u043e \u043e\u0434\u043d\u043e\u043c\u0443 \u0430\u0431\u0437\u0430\u0446\u0443 \u0432 \u0441\u0442\u0440\u043e\u043a\u0443. \u041a\u0430\u0440\u0442\u0438\u043d\u043a\u0438, \u0448\u0440\u0438\u0444\u0442\u044b \u0438 \u0446\u0432\u0435\u0442\u0430 \u043d\u0435 \u0441\u043e\u0445\u0440\u0430\u043d\u044f\u044e\u0442\u0441\u044f.",
+                        "Note: tables are split into cells and normal text goes one paragraph per row. Pictures, fonts and colors are not kept."),
+                        files, MIME_XLSX);
+            } catch (Throwable e) {
+                say(tr("Word fayl Excel qilinmadi.", "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u0440\u0435\u0432\u0440\u0430\u0442\u0438\u0442\u044c Word \u0432 Excel.", "Could not convert the Word file to Excel."));
+            }
+        }).start();
+    }
+
+    /* ---------------- 7. Excel -> Word ---------------- */
+
+    private void excelToWord(final Uri uri) {
+        if (busy) {
+            return;
+        }
+        busy = true;
+        showStatus(tr("Excel Word qilinmoqda, kuting...", "Excel \u043f\u0440\u0435\u0432\u0440\u0430\u0449\u0430\u0435\u0442\u0441\u044f \u0432 Word, \u043f\u043e\u0434\u043e\u0436\u0434\u0438\u0442\u0435...", "Converting Excel to Word, please wait..."));
+        final String base = baseName(uri);
+        new Thread(() -> {
+            try {
+                List<AssistantDocs.Sheet> sheets;
+                try (InputStream in = openInput(uri)) {
+                    sheets = AssistantDocs.readXlsx(in);
+                }
+                int rowCount = 0;
+                boolean cut = false;
+                for (AssistantDocs.Sheet s : sheets) {
+                    rowCount += s.rows.size();
+                    cut = cut || s.truncated;
+                    for (List<String> r : s.rows) {
+                        if (r.size() >= AssistantDocs.XLSX_MAX_COLS) {
+                            cut = true;
+                        }
+                    }
+                }
+                if (rowCount == 0) {
+                    say(tr("Jadvalda ma'lumot topilmadi (yoki bu .xlsx fayl emas; eski .xls ni avval .xlsx qilib saqlang).",
+                            "\u0412 \u0442\u0430\u0431\u043b\u0438\u0446\u0435 \u043d\u0435\u0442 \u0434\u0430\u043d\u043d\u044b\u0445 (\u0438\u043b\u0438 \u044d\u0442\u043e \u043d\u0435 \u0444\u0430\u0439\u043b .xlsx; \u0441\u0442\u0430\u0440\u044b\u0439 .xls \u0441\u043d\u0430\u0447\u0430\u043b\u0430 \u0441\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u0435 \u043a\u0430\u043a .xlsx).",
+                            "No data found (or this is not an .xlsx file; save an old .xls as .xlsx first)."));
+                    return;
+                }
+                byte[] docx = AssistantDocs.writeDocxSheets(sheets);
+                File out = new File(newResultDir(), base + ".docx");
+                try (FileOutputStream fo = new FileOutputStream(out)) {
+                    fo.write(docx);
+                }
+                ArrayList<File> files = new ArrayList<>();
+                files.add(out);
+                sayResult(ready() + out.getName() + "\n" + rowCount + rowsWord() + sizeText(out.length())
+                        + "\n" + tr("Diqqat: faqat qiymatlar o'tadi (formula, rang va diagrammalar o'tmaydi). Sanalar kun.oy.yil ko'rinishida yoziladi.",
+                        "\u0412\u043d\u0438\u043c\u0430\u043d\u0438\u0435: \u043f\u0435\u0440\u0435\u043d\u043e\u0441\u044f\u0442\u0441\u044f \u0442\u043e\u043b\u044c\u043a\u043e \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u044f (\u0444\u043e\u0440\u043c\u0443\u043b\u044b, \u0446\u0432\u0435\u0442\u0430 \u0438 \u0434\u0438\u0430\u0433\u0440\u0430\u043c\u043c\u044b \u043d\u0435 \u0441\u043e\u0445\u0440\u0430\u043d\u044f\u044e\u0442\u0441\u044f). \u0414\u0430\u0442\u044b \u043f\u0438\u0448\u0443\u0442\u0441\u044f \u043a\u0430\u043a \u0434\u0435\u043d\u044c.\u043c\u0435\u0441\u044f\u0446.\u0433\u043e\u0434.",
+                        "Note: only values are converted (formulas, colors and charts are not kept). Dates are written as day.month.year.")
+                        + (cut ? "\n" + tr("Katta jadval: har bir varaqdan birinchi " + AssistantDocs.XLSX_MAX_ROWS + " qator va " + AssistantDocs.XLSX_MAX_COLS + " ustun olindi.",
+                        "\u0411\u043e\u043b\u044c\u0448\u0430\u044f \u0442\u0430\u0431\u043b\u0438\u0446\u0430: \u0438\u0437 \u043a\u0430\u0436\u0434\u043e\u0433\u043e \u043b\u0438\u0441\u0442\u0430 \u0432\u0437\u044f\u0442\u043e \u043f\u0435\u0440\u0432\u044b\u0435 " + AssistantDocs.XLSX_MAX_ROWS + " \u0441\u0442\u0440\u043e\u043a \u0438 " + AssistantDocs.XLSX_MAX_COLS + " \u0441\u0442\u043e\u043b\u0431\u0446\u043e\u0432.",
+                        "Large sheet: the first " + AssistantDocs.XLSX_MAX_ROWS + " rows and " + AssistantDocs.XLSX_MAX_COLS + " columns of each sheet were used.") : ""),
+                        files, MIME_DOCX);
+            } catch (Throwable e) {
+                say(tr("Excel fayl Word qilinmadi.", "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u0440\u0435\u0432\u0440\u0430\u0442\u0438\u0442\u044c Excel \u0432 Word.", "Could not convert the Excel file to Word."));
             }
         }).start();
     }
