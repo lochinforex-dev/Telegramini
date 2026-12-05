@@ -6837,6 +6837,9 @@ public class MessagesController extends BaseController implements NotificationCe
         if (oldUser == user && !force) {
             return false;
         }
+        if (!fromCache && oldUser != null) {
+            org.telegram.ui.ContactChanges.onUserReplaced(oldUser, user);
+        }
         if (oldUser != null && !TextUtils.isEmpty(oldUser.username)) {
             objectsByUsernames.remove(oldUser.username.toLowerCase());
         }
@@ -20058,6 +20061,7 @@ public class MessagesController extends BaseController implements NotificationCe
                         TL_update.TL_updateUserName update = (TL_update.TL_updateUserName) baseUpdate;
                         TLRPC.User currentUser = getUser(update.user_id);
                         if (currentUser != null) {
+                            org.telegram.ui.ContactChanges.onUsername(currentUser, update.usernames);
                             if (!UserObject.isContact(currentUser)) {
                                 currentUser.first_name = update.first_name;
                                 currentUser.last_name = update.last_name;
@@ -20137,6 +20141,7 @@ public class MessagesController extends BaseController implements NotificationCe
                         TL_update.TL_updateUserPhoto update = (TL_update.TL_updateUserPhoto) baseUpdate;
                         TLRPC.User currentUser = getUser(update.user_id);
                         if (currentUser != null) {
+                            org.telegram.ui.ContactChanges.onPhoto(currentUser, update.photo);
                             currentUser.photo = update.photo;
                         }
                         TLRPC.User toDbUser = new TLRPC.TL_user();
@@ -20211,6 +20216,7 @@ public class MessagesController extends BaseController implements NotificationCe
                         TL_update.TL_updateUserPhone update = (TL_update.TL_updateUserPhone) baseUpdate;
                         TLRPC.User currentUser = getUser(update.user_id);
                         if (currentUser != null) {
+                            org.telegram.ui.ContactChanges.onPhone(currentUser, update.phone);
                             currentUser.phone = update.phone;
                             Utilities.phoneBookQueue.postRunnable(() -> getContactsController().addContactToPhoneBook(currentUser, true));
                             if (UserObject.isUserSelf(currentUser)) {
