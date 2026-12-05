@@ -46,6 +46,8 @@ public class TaqvimHome extends FrameLayout {
     public static final int PAGE_CALC = 4;
     public static final int PAGE_TABRIK = 6;
     public static final int PAGE_TAKLIF = 7;
+    /** Opens the "Kontakt o'zgarishlari" screen (a separate page, not a tab page). */
+    public static final int PAGE_CHANGES = 8;
 
     private final int textColor;
     private final int accent;
@@ -228,7 +230,10 @@ public class TaqvimHome extends FrameLayout {
         row3.addView(tile(ctx, 6, t("Taklifnoma", "Приглашения", "Invitations"),
                 t("To'y, yubiley", "Свадьба, юбилей", "Wedding, jubilee"), -1,
                 0xFFB7791F, 0xFFB7791F, PAGE_TAKLIF), tileLp(0));
-        row3.addView(new android.view.View(ctx), tileLp(1));
+        int unseen = ContactChanges.unseen();
+        row3.addView(tile(ctx, 7, t("O'zgarishlar", "Изменения", "Changes"),
+                unseen > 0 ? unseen + t(" ta yangi", " новых", " new") : t("Kontaktlar", "Контакты", "Contacts"), -1,
+                0xFF0F9DA8, 0xFF0F9DA8, PAGE_CHANGES), tileLp(1));
         row3.addView(new android.view.View(ctx), tileLp(2));
         addRow(row3);
 
@@ -575,6 +580,11 @@ public class TaqvimHome extends FrameLayout {
                     path.lineTo(12f * u, 13.5f * u);
                     path.lineTo(19.5f * u, 8f * u);
                     c.drawPath(path, stroke);
+                    break;
+                case 7: // person
+                    c.drawCircle(12f * u, 8f * u, 3.6f * u, stroke);
+                    rect.set(4.5f * u, 14f * u, 19.5f * u, 29f * u);
+                    c.drawArc(rect, 200f, 140f, false, stroke);
                     break;
                 case 5: // gift
                     rect.set(4f * u, 11f * u, 20f * u, 21f * u);

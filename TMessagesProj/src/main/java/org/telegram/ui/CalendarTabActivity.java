@@ -278,7 +278,13 @@ public class CalendarTabActivity extends BaseFragment {
                 new TaqvimQarzlar(this, context, textColor, accent, cardColor),
                 new TaqvimTasbeh(this, context, textColor, 0xFFF08C00, cardColor),
                 new TaqvimHisoblagich(this, context, textColor, accent, cardColor),
-                new TaqvimHome(context, textColor, accent, cardColor, this::selectPage),
+                new TaqvimHome(context, textColor, accent, cardColor, page -> {
+                    if (page == TaqvimHome.PAGE_CHANGES) {
+                        presentFragment(new ContactChangesActivity());
+                    } else {
+                        selectPage(page);
+                    }
+                }),
                 new TaqvimTabrik(this, context, textColor, accent, cardColor),
                 new TaqvimTabrik(this, context, textColor, accent, cardColor, true)
         };
