@@ -203,31 +203,31 @@ public class TaqvimHome extends FrameLayout {
         row1.setOrientation(LinearLayout.HORIZONTAL);
         row1.addView(tile(ctx, 0, t("Kalendar", "Календарь", "Calendar"),
                 t("Sanalar", "Даты", "Dates"), -1,
-                0xFFF9B39D, 0xFFF59A86, PAGE_CALENDAR), tileLp(0));
+                0xFF2B6CB0, 0xFF2B6CB0, PAGE_CALENDAR), tileLp(0));
         row1.addView(tile(ctx, 1, t("Vazifalar", "Задачи", "Tasks"), tasksSub, tasksProgress,
-                0xFF8FDCBB, 0xFF6CC9A4, PAGE_TASKS), tileLp(1));
+                0xFF1F8A70, 0xFF1F8A70, PAGE_TASKS), tileLp(1));
         row1.addView(tile(ctx, 3, t("Tasbeh", "Тасбих", "Tasbih"),
                 t("Bugun: ", "Сегодня: ", "Today: ") + tasbehToday, tasbehProgress,
-                0xFFECB04A, 0xFFD99A2E, PAGE_TASBEH), tileLp(2));
+                0xFF8E5BC4, 0xFF8E5BC4, PAGE_TASBEH), tileLp(2));
         addRow(row1);
 
         LinearLayout row2 = new LinearLayout(ctx);
         row2.setOrientation(LinearLayout.HORIZONTAL);
         row2.addView(tile(ctx, 2, t("Qarzlar", "Долги", "Debts"), debtsSub, -1,
-                0xFFEC7D8F, 0xFFD95C72, PAGE_DEBTS), tileLp(0));
+                0xFFD9822B, 0xFFD9822B, PAGE_DEBTS), tileLp(0));
         row2.addView(tile(ctx, 4, t("Hisoblagich", "Калькулятор", "Calculator"),
                 t("Mingliklar bilan", "С разрядами", "Digit groups"), -1,
-                0xFF3A4668, 0xFF232C47, PAGE_CALC), tileLp(1));
+                0xFF4A5568, 0xFF4A5568, PAGE_CALC), tileLp(1));
         row2.addView(tile(ctx, 5, t("Tabriklar", "Поздравления", "Greetings"),
                 t("8 turkum", "8 категорий", "8 categories"), -1,
-                0xFFB078E0, 0xFF8A5BD6, PAGE_TABRIK), tileLp(2));
+                0xFFD6456B, 0xFFD6456B, PAGE_TABRIK), tileLp(2));
         addRow(row2);
 
         LinearLayout row3 = new LinearLayout(ctx);
         row3.setOrientation(LinearLayout.HORIZONTAL);
         row3.addView(tile(ctx, 6, t("Taklifnoma", "Приглашения", "Invitations"),
                 t("To'y, yubiley", "Свадьба, юбилей", "Wedding, jubilee"), -1,
-                0xFF2F5D8C, 0xFF1D3A5F, PAGE_TAKLIF), tileLp(0));
+                0xFFB7791F, 0xFFB7791F, PAGE_TAKLIF), tileLp(0));
         row3.addView(new android.view.View(ctx), tileLp(1));
         row3.addView(new android.view.View(ctx), tileLp(2));
         addRow(row3);
@@ -255,13 +255,15 @@ public class TaqvimHome extends FrameLayout {
         LinearLayout tile = new LinearLayout(ctx);
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setPadding(dp(10), dp(10), dp(10), dp(10));
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{colorA, colorB});
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(cardColor);
+        bg.setStroke(dp(1), ColorUtils.setAlphaComponent(textColor, 28));
         bg.setCornerRadius(dp(20));
         tile.setBackground(bg);
 
         FrameLayout iconBox = new FrameLayout(ctx);
         GradientDrawable iconBg = new GradientDrawable();
-        iconBg.setColor(0x38FFFFFF);
+        iconBg.setColor(colorA);
         iconBg.setCornerRadius(dp(12));
         iconBox.setBackground(iconBg);
         iconBox.addView(new IconView(ctx, iconType), new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
@@ -275,7 +277,7 @@ public class TaqvimHome extends FrameLayout {
         titleView.setText(title);
         titleView.setTextSize(14f);
         titleView.setTypeface(AndroidUtilities.bold());
-        titleView.setTextColor(0xFFFFFFFF);
+        titleView.setTextColor(textColor);
         titleView.setSingleLine(true);
         titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         texts.addView(titleView, new LinearLayout.LayoutParams(
@@ -284,7 +286,7 @@ public class TaqvimHome extends FrameLayout {
         TextView subView = new TextView(ctx);
         subView.setText(sub);
         subView.setTextSize(11f);
-        subView.setTextColor(0xE6FFFFFF);
+        subView.setTextColor(ColorUtils.setAlphaComponent(textColor, 150));
         subView.setMaxLines(2);
         subView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         texts.addView(subView, new LinearLayout.LayoutParams(
@@ -294,7 +296,7 @@ public class TaqvimHome extends FrameLayout {
             LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(4));
             barLp.topMargin = dp(6);
-            texts.addView(new ProgressBar(ctx, progress, 0xFFFFFFFF), barLp);
+            texts.addView(new ProgressBar(ctx, progress, colorA), barLp);
         }
 
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
@@ -333,9 +335,7 @@ public class TaqvimHome extends FrameLayout {
         LinearLayout card = new LinearLayout(ctx);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(18), dp(8), dp(18), dp(10));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(cardColor);
-        bg.setStroke(dp(1), ColorUtils.setAlphaComponent(textColor, 28));
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF1F8A70, 0xFF2B6CB0});
         bg.setCornerRadius(dp(22));
         card.setBackground(bg);
 
@@ -348,16 +348,16 @@ public class TaqvimHome extends FrameLayout {
         TextView label = new TextView(ctx);
         label.setText(t("Bugun", "Сегодня", "Today"));
         label.setTextSize(14);
-        label.setTextColor(ColorUtils.setAlphaComponent(textColor, 190));
+        label.setTextColor(0xD9FFFFFF);
         top.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView weekday = new TextView(ctx);
         String wd = new SimpleDateFormat("EEEE", locale).format(now.getTime());
         weekday.setText(wd.isEmpty() ? wd : wd.substring(0, 1).toUpperCase(locale) + wd.substring(1));
         weekday.setTextSize(12);
-        weekday.setTextColor(ColorUtils.setAlphaComponent(textColor, 210));
+        weekday.setTextColor(0xFFFFFFFF);
         weekday.setPadding(dp(10), dp(3), dp(10), dp(3));
         GradientDrawable pill = new GradientDrawable();
-        pill.setColor(ColorUtils.setAlphaComponent(textColor, 28));
+        pill.setColor(0x33FFFFFF);
         pill.setCornerRadius(dp(12));
         weekday.setBackground(pill);
         top.addView(weekday, new LinearLayout.LayoutParams(
@@ -370,7 +370,7 @@ public class TaqvimHome extends FrameLayout {
         date.setText(ds);
         date.setTextSize(24);
         date.setTypeface(android.graphics.Typeface.create(android.graphics.Typeface.SERIF, android.graphics.Typeface.BOLD));
-        date.setTextColor(textColor);
+        date.setTextColor(0xFFFFFFFF);
         LinearLayout.LayoutParams dateLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         dateLp.topMargin = dp(2);
@@ -393,10 +393,10 @@ public class TaqvimHome extends FrameLayout {
         tv.setText(text);
         tv.setTextSize(12);
         tv.setSingleLine(true);
-        tv.setTextColor(textColor);
+        tv.setTextColor(0xFFFFFFFF);
         tv.setPadding(dp(10), dp(5), dp(10), dp(5));
         GradientDrawable g = new GradientDrawable();
-        g.setColor(ColorUtils.setAlphaComponent(textColor, 24));
+        g.setColor(0x33FFFFFF);
         g.setCornerRadius(dp(12));
         tv.setBackground(g);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
