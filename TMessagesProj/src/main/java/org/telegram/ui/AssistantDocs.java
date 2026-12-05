@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.DataFormatException;
@@ -983,7 +984,10 @@ public final class AssistantDocs {
             return "";
         }
         Map<String, Integer> fontRefs = fontsOfPage(doc, page);
+        return interpret(doc, pageContent(doc, page), fontRefs);
+    }
 
+    private static String pageContent(PdfDoc doc, PdfObj page) {
         StringBuilder content = new StringBuilder();
         String cd = page.dict;
         int ci = cd.indexOf("/Contents");
@@ -1017,7 +1021,7 @@ public final class AssistantDocs {
                 }
             }
         }
-        return interpret(doc, content.toString(), fontRefs);
+        return content.toString();
     }
 
     private static Map<String, Integer> fontsOfPage(PdfDoc doc, PdfObj page) {
@@ -1310,6 +1314,12 @@ public final class AssistantDocs {
     }
 
     private static String interpret(PdfDoc doc, String c, Map<String, Integer> fontRefs) {
+        return linesToText(interpretLines(doc, c, fontRefs, null, null));
+    }
+
+    /** imgs (may be null) collects {objectId, x, y, scaleX, scaleY} of every picture drawn with "Do". */
+    private static List<TLine> interpretLines(PdfDoc doc, String c, Map<String, Integer> fontRefs,
+                                              Map<String, Integer> xobjects, List<double[]> imgs) {
         List<TLine> lines = new ArrayList<>();
         List<Tok> stack = new ArrayList<>();
         PdfFont font = null;
@@ -1357,6 +1367,14 @@ public final class AssistantDocs {
                         cty = csy * cf + cty;
                         csx = csx * ca;
                         csy = csy * cd;
+                    }
+                    break;
+                case "Do":
+                    if (imgs != null && xobjects != null && n >= 1 && stack.get(n - 1).type == Tok.NAME) {
+                        Integer xid = xobjects.get(stack.get(n - 1).str);
+                        if (xid != null) {
+                            imgs.add(new double[]{xid, ctx, cty, csx, csy});
+                        }
                     }
                     break;
                 case "BT":
@@ -1462,6 +1480,10 @@ public final class AssistantDocs {
             }
             stack.clear();
         }
+        return lines;
+    }
+
+    private static String linesToText(List<TLine> lines) {
         StringBuilder out = new StringBuilder();
         for (TLine l : lines) {
             java.util.Collections.sort(l.frags, new java.util.Comparator<Frag>() {
@@ -1803,6 +1825,473 @@ public final class AssistantDocs {
             }
         }
         return digit;
+    }
+
+
+    /* ======================================================================
+     *  PDF with pictures: lines of text with positions, and the pictures themselves
+     * ====================================================================== */
+
+    public static class RichFrag {
+        public double x, w, fs;
+        public String text;
+    }
+
+    public static class RichLine {
+        public double y, fs;
+        public final List<RichFrag> frags = new ArrayList<>();
+    }
+
+    public static class RichImage {
+        public double x, y, w, h;   // bottom-left corner and size on the page, in points
+        public int pxW, pxH;
+        public String ext;          // "png" or "jpeg"
+        public byte[] data;
+    }
+
+    public static class RichPage {
+        public final List<RichLine> lines = new ArrayList<>();
+        public final List<RichImage> images = new ArrayList<>();
+    }
+
+    public static class RichResult {
+        public final List<RichPage> pages = new ArrayList<>();
+        public boolean encrypted;
+        public int skippedImages;
+    }
+
+    private static final int MAX_RICH_IMAGES = 80;
+    private static final int MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+
+    public static RichResult extractPdfRich(byte[] pdf) {
+        RichResult result = new RichResult();
+        if (pdf == null || pdf.length < 20 || pdf.length > MAX_PDF) {
+            return result;
+        }
+        PdfDoc doc = new PdfDoc();
+        try {
+            String s = new String(pdf, LATIN1);
+            loadObjects(s, pdf, doc);
+            result.encrypted = doc.encrypted;
+            if (doc.encrypted) {
+                return result;
+            }
+            Map<Integer, RichImage> cache = new HashMap<>();
+            Set<Integer> failed = new HashSet<>();
+            int taken = 0;
+            for (int pid : orderedPages(doc)) {
+                RichPage rp = new RichPage();
+                result.pages.add(rp);
+                try {
+                    PdfObj page = doc.objs.get(pid);
+                    if (page == null) {
+                        continue;
+                    }
+                    Map<String, Integer> fontRefs = fontsOfPage(doc, page);
+                    Map<String, Integer> xobjs = resourceNames(doc, page, "/XObject");
+                    List<double[]> imgs = new ArrayList<>();
+                    List<TLine> lines = interpretLines(doc, pageContent(doc, page), fontRefs, xobjs, imgs);
+                    for (TLine l : lines) {
+                        RichLine rl = new RichLine();
+                        rl.y = l.y;
+                        rl.fs = l.fs;
+                        for (Frag f : l.frags) {
+                            RichFrag rf = new RichFrag();
+                            rf.x = f.x;
+                            rf.w = f.w;
+                            rf.fs = f.fs;
+                            rf.text = f.text;
+                            rl.frags.add(rf);
+                        }
+                        rp.lines.add(rl);
+                    }
+                    for (double[] im : imgs) {
+                        int id = (int) im[0];
+                        double w = Math.abs(im[3]);
+                        double h = Math.abs(im[4]);
+                        if (w < 12 || h < 12) {
+                            continue;
+                        }
+                        if (failed.contains(id)) {
+                            continue;
+                        }
+                        RichImage src = cache.get(id);
+                        if (src == null) {
+                            if (taken >= MAX_RICH_IMAGES) {
+                                result.skippedImages++;
+                                continue;
+                            }
+                            src = decodeImage(doc, doc.objs.get(id));
+                            if (src == null) {
+                                failed.add(id);
+                                result.skippedImages++;
+                                continue;
+                            }
+                            cache.put(id, src);
+                            taken++;
+                        }
+                        RichImage placed = new RichImage();
+                        placed.pxW = src.pxW;
+                        placed.pxH = src.pxH;
+                        placed.ext = src.ext;
+                        placed.data = src.data;
+                        placed.w = w;
+                        placed.h = h;
+                        placed.x = im[3] < 0 ? im[1] + im[3] : im[1];
+                        placed.y = im[4] < 0 ? im[2] + im[4] : im[2];
+                        rp.images.add(placed);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return result;
+    }
+
+    private static Map<String, Integer> resourceNames(PdfDoc doc, PdfObj page, String key) {
+        Map<String, Integer> map = new HashMap<>();
+        PdfObj cur = page;
+        int guard = 0;
+        while (cur != null && guard++ < 20) {
+            String res = valueOf(doc, cur.dict, "/Resources");
+            if (res != null) {
+                String part = valueOf(doc, res, key);
+                if (part != null) {
+                    Matcher m = Pattern.compile("/([^\\s/<>\\[\\]()]+)\\s+(\\d+)\\s+\\d+\\s+R").matcher(part);
+                    while (m.find()) {
+                        map.put(m.group(1), Integer.parseInt(m.group(2)));
+                    }
+                    return map;
+                }
+            }
+            Matcher pm = Pattern.compile("/Parent\\s+(\\d+)\\s+\\d+\\s+R").matcher(cur.dict);
+            if (!pm.find()) {
+                break;
+            }
+            cur = doc.objs.get(Integer.parseInt(pm.group(1)));
+        }
+        return map;
+    }
+
+    /** Names of the filters of a stream, in order (without the slash). */
+    private static List<String> filterList(String d) {
+        List<String> out = new ArrayList<>();
+        int fi = d.indexOf("/Filter");
+        if (fi < 0) {
+            return out;
+        }
+        int i = fi + 7;
+        while (i < d.length() && isWs(d.charAt(i))) {
+            i++;
+        }
+        String names;
+        if (i < d.length() && d.charAt(i) == '[') {
+            int e = d.indexOf(']', i);
+            names = d.substring(i + 1, e < 0 ? d.length() : e);
+        } else {
+            Matcher m = Pattern.compile("^/[A-Za-z0-9]+").matcher(d.substring(Math.min(i, d.length())));
+            names = m.find() ? m.group() : "";
+        }
+        Matcher fm = Pattern.compile("/([A-Za-z0-9]+)").matcher(names);
+        while (fm.find()) {
+            out.add(fm.group(1));
+        }
+        return out;
+    }
+
+    private static int colorComponents(PdfDoc doc, String d) {
+        int ci = d.indexOf("/ColorSpace");
+        if (ci < 0) {
+            return 0;
+        }
+        String rest = d.substring(ci + 11, Math.min(d.length(), ci + 160));
+        String t = rest.trim();
+        if (t.startsWith("/DeviceRGB") || t.startsWith("/CalRGB") || t.startsWith("/RGB")) {
+            return 3;
+        }
+        if (t.startsWith("/DeviceGray") || t.startsWith("/CalGray") || t.startsWith("/G")) {
+            return 1;
+        }
+        if (t.startsWith("[") && t.substring(1).trim().startsWith("/ICCBased")) {
+            Matcher m = Pattern.compile("/ICCBased\\s+(\\d+)\\s+\\d+\\s+R").matcher(t);
+            if (m.find()) {
+                PdfObj icc = doc.objs.get(Integer.parseInt(m.group(1)));
+                if (icc != null) {
+                    int n = intAfter(icc.dict, "/N", 0);
+                    if (n == 1 || n == 3) {
+                        return n;
+                    }
+                }
+            }
+        }
+        if (t.startsWith("[") && (t.substring(1).trim().startsWith("/CalRGB"))) {
+            return 3;
+        }
+        if (t.startsWith("[") && (t.substring(1).trim().startsWith("/CalGray"))) {
+            return 1;
+        }
+        return 0;
+    }
+
+    private static RichImage decodeImage(PdfDoc doc, PdfObj o) {
+        if (o == null || o.stream == null || !Pattern.compile("/Subtype\\s*/Image").matcher(o.dict).find()) {
+            return null;
+        }
+        String d = o.dict;
+        int w = intAfter(d, "/Width", 0);
+        int h = intAfter(d, "/Height", 0);
+        if (w <= 0 || h <= 0 || (long) w * h > 40000000L) {
+            return null;
+        }
+        List<String> filters = filterList(d);
+        RichImage r = new RichImage();
+        r.pxW = w;
+        r.pxH = h;
+        if (!filters.isEmpty() && (filters.get(filters.size() - 1).equals("DCTDecode") || filters.get(filters.size() - 1).equals("DCT"))) {
+            byte[] jpg = o.stream;
+            for (int fi = 0; fi < filters.size() - 1 && jpg != null; fi++) {
+                String f = filters.get(fi);
+                if (f.equals("FlateDecode") || f.equals("Fl")) {
+                    jpg = inflate(jpg);
+                } else if (f.equals("ASCII85Decode") || f.equals("A85")) {
+                    jpg = ascii85(jpg);
+                } else if (f.equals("ASCIIHexDecode") || f.equals("AHx")) {
+                    jpg = asciiHex(jpg);
+                } else {
+                    jpg = null;
+                }
+            }
+            if (jpg == null) {
+                return null;
+            }
+            if (jpg.length > MAX_IMAGE_BYTES || jpg.length < 4 || (jpg[0] & 0xFF) != 0xFF || (jpg[1] & 0xFF) != 0xD8) {
+                return null;
+            }
+            int comps = jpegComponents(jpg);
+            if (comps != 1 && comps != 3) {
+                return null; // CMYK and others are not shown by Word
+            }
+            r.ext = "jpeg";
+            r.data = jpg;
+            return r;
+        }
+        for (String f : filters) {
+            if (!(f.equals("FlateDecode") || f.equals("Fl") || f.equals("ASCII85Decode") || f.equals("A85")
+                    || f.equals("ASCIIHexDecode") || f.equals("AHx"))) {
+                return null;
+            }
+        }
+        int bpc = intAfter(d, "/BitsPerComponent", 8);
+        int comps = colorComponents(doc, d);
+        if (bpc != 8 || comps == 0) {
+            return null;
+        }
+        byte[] raw = decodeStream(o);
+        if (raw == null) {
+            return null;
+        }
+        int predictor = intAfter(d, "/Predictor", 1);
+        int rowLen = w * comps;
+        byte[] png = null;
+        Matcher sm = Pattern.compile("/SMask\\s+(\\d+)\\s+\\d+\\s+R").matcher(d);
+        if (sm.find() && (predictor == 1 || predictor >= 10)) {
+            png = withTransparency(doc, doc.objs.get(Integer.parseInt(sm.group(1))), w, h, comps, raw, predictor);
+        }
+        if (png != null) {
+            r.ext = "png";
+            r.data = png;
+            return r;
+        }
+        if (predictor >= 10) {
+            if (intAfter(d, "/Columns", w) != w || intAfter(d, "/Colors", comps) != comps) {
+                return null;
+            }
+            long need = (long) h * (rowLen + 1);
+            if (raw.length < need) {
+                return null;
+            }
+            png = buildPng(w, h, comps, raw, 0, true);
+        } else if (predictor == 1) {
+            if ((long) raw.length < (long) h * rowLen) {
+                return null;
+            }
+            png = buildPng(w, h, comps, raw, 0, false);
+        } else {
+            return null;
+        }
+        if (png == null || png.length > MAX_IMAGE_BYTES) {
+            return null;
+        }
+        r.ext = "png";
+        r.data = png;
+        return r;
+    }
+
+    /** Pixels without PNG row filters. predictor 1 = already plain. Returns null when it cannot be read. */
+    private static byte[] plainPixels(byte[] raw, int w, int h, int comps, int predictor) {
+        int rowLen = w * comps;
+        if (predictor == 1) {
+            return (long) raw.length >= (long) h * rowLen ? raw : null;
+        }
+        if (raw.length < (long) h * (rowLen + 1)) {
+            return null;
+        }
+        byte[] out = new byte[h * rowLen];
+        for (int y = 0; y < h; y++) {
+            int ft = raw[y * (rowLen + 1)] & 0xFF;
+            int src = y * (rowLen + 1) + 1;
+            int dst = y * rowLen;
+            for (int x = 0; x < rowLen; x++) {
+                int cur = raw[src + x] & 0xFF;
+                int left = x >= comps ? out[dst + x - comps] & 0xFF : 0;
+                int up = y > 0 ? out[dst - rowLen + x] & 0xFF : 0;
+                int ul = (y > 0 && x >= comps) ? out[dst - rowLen + x - comps] & 0xFF : 0;
+                int v;
+                switch (ft) {
+                    case 0: v = cur; break;
+                    case 1: v = cur + left; break;
+                    case 2: v = cur + up; break;
+                    case 3: v = cur + ((left + up) >> 1); break;
+                    case 4: {
+                        int p = left + up - ul;
+                        int pa = Math.abs(p - left);
+                        int pb = Math.abs(p - up);
+                        int pc = Math.abs(p - ul);
+                        v = cur + (pa <= pb && pa <= pc ? left : pb <= pc ? up : ul);
+                        break;
+                    }
+                    default: return null;
+                }
+                out[dst + x] = (byte) v;
+            }
+        }
+        return out;
+    }
+
+    /** Picture + its soft mask (the "transparent" part) as one PNG with an alpha channel. */
+    private static byte[] withTransparency(PdfDoc doc, PdfObj mask, int w, int h, int comps, byte[] raw, int predictor) {
+        try {
+            if (mask == null || mask.stream == null || intAfter(mask.dict, "/Width", 0) != w || intAfter(mask.dict, "/Height", 0) != h
+                    || intAfter(mask.dict, "/BitsPerComponent", 8) != 8) {
+                return null;
+            }
+            for (String f : filterList(mask.dict)) {
+                if (!(f.equals("FlateDecode") || f.equals("Fl") || f.equals("ASCII85Decode") || f.equals("A85")
+                        || f.equals("ASCIIHexDecode") || f.equals("AHx"))) {
+                    return null;
+                }
+            }
+            byte[] mraw = decodeStream(mask);
+            if (mraw == null) {
+                return null;
+            }
+            int mpred = intAfter(mask.dict, "/Predictor", 1);
+            if (mpred != 1 && mpred < 10) {
+                return null;
+            }
+            byte[] pix = plainPixels(raw, w, h, comps, predictor);
+            byte[] alpha = plainPixels(mraw, w, h, 1, mpred);
+            if (pix == null || alpha == null) {
+                return null;
+            }
+            byte[] rgba = new byte[w * h * (comps + 1)];
+            int di = 0;
+            for (int i = 0; i < w * h; i++) {
+                for (int c = 0; c < comps; c++) {
+                    rgba[di++] = pix[i * comps + c];
+                }
+                rgba[di++] = alpha[i];
+            }
+            return buildPng(w, h, comps + 1, comps == 3 ? 6 : 4, rgba, 0, false);
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
+    private static int jpegComponents(byte[] j) {
+        int i = 2;
+        while (i + 9 < j.length) {
+            if ((j[i] & 0xFF) != 0xFF) {
+                i++;
+                continue;
+            }
+            int m = j[i + 1] & 0xFF;
+            if (m == 0xFF) {
+                i++;
+                continue;
+            }
+            if (m >= 0xC0 && m <= 0xCF && m != 0xC4 && m != 0xC8 && m != 0xCC) {
+                return j[i + 9] & 0xFF;
+            }
+            if (m == 0xD8 || (m >= 0xD0 && m <= 0xD7) || m == 0x01) {
+                i += 2;
+                continue;
+            }
+            int len = ((j[i + 2] & 0xFF) << 8) | (j[i + 3] & 0xFF);
+            i += 2 + Math.max(2, len);
+        }
+        return 0;
+    }
+
+    /** Wraps raw pixels in a PNG file. filtered = rows already start with their PNG filter byte. */
+    private static byte[] buildPng(int w, int h, int comps, byte[] raw, int offset, boolean filtered) {
+        return buildPng(w, h, comps, comps == 3 ? 2 : 0, raw, offset, filtered);
+    }
+
+    private static byte[] buildPng(int w, int h, int comps, int colorType, byte[] raw, int offset, boolean filtered) {
+        try {
+            int rowLen = w * comps;
+            java.util.zip.Deflater def = new java.util.zip.Deflater(6);
+            ByteArrayOutputStream idat = new ByteArrayOutputStream();
+            java.util.zip.DeflaterOutputStream dos = new java.util.zip.DeflaterOutputStream(idat, def);
+            if (filtered) {
+                dos.write(raw, offset, h * (rowLen + 1));
+            } else {
+                byte[] zero = {0};
+                for (int y = 0; y < h; y++) {
+                    dos.write(zero);
+                    dos.write(raw, offset + y * rowLen, rowLen);
+                }
+            }
+            dos.close();
+            def.end();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            out.write(new byte[]{(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A});
+            byte[] ihdr = new byte[13];
+            putInt(ihdr, 0, w);
+            putInt(ihdr, 4, h);
+            ihdr[8] = 8;
+            ihdr[9] = (byte) colorType;
+            pngChunk(out, "IHDR", ihdr);
+            pngChunk(out, "IDAT", idat.toByteArray());
+            pngChunk(out, "IEND", new byte[0]);
+            return out.toByteArray();
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private static void putInt(byte[] b, int at, int v) {
+        b[at] = (byte) (v >>> 24);
+        b[at + 1] = (byte) (v >>> 16);
+        b[at + 2] = (byte) (v >>> 8);
+        b[at + 3] = (byte) v;
+    }
+
+    private static void pngChunk(ByteArrayOutputStream out, String type, byte[] data) throws IOException {
+        byte[] len = new byte[4];
+        putInt(len, 0, data.length);
+        out.write(len);
+        byte[] t = type.getBytes(StandardCharsets.ISO_8859_1);
+        out.write(t);
+        out.write(data);
+        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+        crc.update(t);
+        crc.update(data);
+        byte[] c = new byte[4];
+        putInt(c, 0, (int) crc.getValue());
+        out.write(c);
     }
 
     /** Joins extracted PDF lines into paragraphs for a Word file. A page break is "\f". */

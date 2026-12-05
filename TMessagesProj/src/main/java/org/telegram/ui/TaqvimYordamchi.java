@@ -1138,51 +1138,7 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
         }).start();
     }
 
-    /* ---------------- 4. Word (.docx) -> PDF, plain text only ---------------- */
-
-    private static String docxText(File file) throws Exception {
-        try (ZipFile zip = new ZipFile(file)) {
-            ZipEntry entry = zip.getEntry("word/document.xml");
-            if (entry == null) {
-                throw new IOException("not docx");
-            }
-            XmlPullParser p = Xml.newPullParser();
-            p.setInput(zip.getInputStream(entry), "UTF-8");
-            StringBuilder sb = new StringBuilder();
-            boolean inText = false;
-            int ev = p.getEventType();
-            while (ev != XmlPullParser.END_DOCUMENT) {
-                if (ev == XmlPullParser.START_TAG) {
-                    String n = p.getName();
-                    if ("w:t".equals(n)) {
-                        inText = true;
-                    } else if ("w:tab".equals(n)) {
-                        sb.append("    ");
-                    } else if ("w:br".equals(n)) {
-                        sb.append('\n');
-                    }
-                } else if (ev == XmlPullParser.TEXT) {
-                    if (inText) {
-                        sb.append(p.getText());
-                    }
-                } else if (ev == XmlPullParser.END_TAG) {
-                    String n = p.getName();
-                    if ("w:t".equals(n)) {
-                        inText = false;
-                    } else if ("w:p".equals(n)) {
-                        sb.append('\n');
-                    } else if ("w:tc".equals(n)) {
-                        sb.append("   ");
-                    }
-                }
-                if (sb.length() > 2000000) {
-                    break;
-                }
-                ev = p.next();
-            }
-            return sb.toString();
-        }
-    }
+    /* ---------------- 4. Word (.docx) -> PDF: text, styles, pictures, tables ---------------- */
 
     private void docxToPdf(final Uri uri) {
         if (busy) {
@@ -1193,70 +1149,31 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
         final String base = baseName(uri);
         new Thread(() -> {
             File tmp = null;
-            PdfDocument doc = new PdfDocument();
             try {
                 tmp = copyToCache(uri);
-                String text;
+                DocxModel.Doc model;
                 try {
-                    text = docxText(tmp);
+                    model = DocxModel.read(tmp);
                 } catch (Exception e) {
                     say(tr("Bu .docx fayl emas (eski .doc formatini avval .docx qilib saqlang).", "\u042d\u0442\u043e \u043d\u0435 \u0444\u0430\u0439\u043b .docx (\u0441\u0442\u0430\u0440\u044b\u0439 \u0444\u043e\u0440\u043c\u0430\u0442 .doc \u0441\u043d\u0430\u0447\u0430\u043b\u0430 \u0441\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u0435 \u043a\u0430\u043a .docx).", "This is not a .docx file (save the old .doc format as .docx first)."));
                     return;
                 }
-                if (text.trim().isEmpty()) {
+                if (model.blocks.isEmpty()) {
                     say(tr("Hujjatda matn topilmadi.", "\u0412 \u0434\u043e\u043a\u0443\u043c\u0435\u043d\u0442\u0435 \u043d\u0435\u0442 \u0442\u0435\u043a\u0441\u0442\u0430.", "No text found in the document."));
                     return;
                 }
-                final int pw = 595;
-                final int ph = 842;
-                final int margin = 56;
-                TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-                tp.setColor(Color.BLACK);
-                tp.setTextSize(12f);
-                StaticLayout layout = StaticLayout.Builder.obtain(text, 0, text.length(), tp, pw - 2 * margin)
-                        .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                        .setLineSpacing(3f, 1f)
-                        .setIncludePad(false)
-                        .build();
-                int lines = layout.getLineCount();
-                int usable = ph - 2 * margin;
-                int pageNo = 0;
-                int line = 0;
-                while (line < lines) {
-                    int top = layout.getLineTop(line);
-                    int end = line;
-                    while (end + 1 < lines && layout.getLineBottom(end + 1) - top <= usable) {
-                        end++;
-                    }
-                    int bottom = layout.getLineBottom(end);
-                    PdfDocument.Page page = doc.startPage(new PdfDocument.PageInfo.Builder(pw, ph, pageNo + 1).create());
-                    Canvas c = page.getCanvas();
-                    c.drawColor(Color.WHITE);
-                    c.save();
-                    c.translate(margin, margin - top);
-                    c.clipRect(0, top, pw - 2 * margin, bottom);
-                    layout.draw(c);
-                    c.restore();
-                    doc.finishPage(page);
-                    pageNo++;
-                    line = end + 1;
-                    if (pageNo >= 500) {
-                        break;
-                    }
-                }
                 File out = new File(newResultDir(), base + ".pdf");
-                try (FileOutputStream fo = new FileOutputStream(out)) {
-                    doc.writeTo(fo);
-                }
+                int pageNo = DocxPdfRenderer.render(tmp, model, out);
                 ArrayList<File> files = new ArrayList<>();
                 files.add(out);
                 sayResult(ready() + out.getName() + "\n" + pageNo + pagesWord() + sizeText(out.length())
-                        + "\n" + tr("Diqqat: faqat oddiy matn o'tadi. Rasm, jadval chiziqlari, shrift va rang saqlanmaydi.", "\u0412\u043d\u0438\u043c\u0430\u043d\u0438\u0435: \u043f\u0435\u0440\u0435\u043d\u043e\u0441\u0438\u0442\u0441\u044f \u0442\u043e\u043b\u044c\u043a\u043e \u043f\u0440\u043e\u0441\u0442\u043e\u0439 \u0442\u0435\u043a\u0441\u0442. \u041a\u0430\u0440\u0442\u0438\u043d\u043a\u0438, \u043b\u0438\u043d\u0438\u0438 \u0442\u0430\u0431\u043b\u0438\u0446, \u0448\u0440\u0438\u0444\u0442\u044b \u0438 \u0446\u0432\u0435\u0442\u0430 \u043d\u0435 \u0441\u043e\u0445\u0440\u0430\u043d\u044f\u044e\u0442\u0441\u044f.", "Note: only plain text is converted. Pictures, table lines, fonts and colors are not kept."),
+                        + "\n" + tr("Matn, qalin/qiya shrift, rang, rasm va jadvallar o'tadi. Murakkab dizayn (ustunlar, rasm atrofidagi matn, maxsus shriftlar) o'zgarishi mumkin.",
+                        "\u0422\u0435\u043a\u0441\u0442, \u0436\u0438\u0440\u043d\u044b\u0439 \u0438 \u043a\u0443\u0440\u0441\u0438\u0432, \u0446\u0432\u0435\u0442, \u043a\u0430\u0440\u0442\u0438\u043d\u043a\u0438 \u0438 \u0442\u0430\u0431\u043b\u0438\u0446\u044b \u043f\u0435\u0440\u0435\u043d\u043e\u0441\u044f\u0442\u0441\u044f. \u0421\u043b\u043e\u0436\u043d\u044b\u0439 \u0434\u0438\u0437\u0430\u0439\u043d (\u043a\u043e\u043b\u043e\u043d\u043a\u0438, \u0442\u0435\u043a\u0441\u0442 \u0432\u043e\u043a\u0440\u0443\u0433 \u043a\u0430\u0440\u0442\u0438\u043d\u043e\u043a, \u0441\u043f\u0435\u0446\u0448\u0440\u0438\u0444\u0442\u044b) \u043c\u043e\u0436\u0435\u0442 \u0438\u0437\u043c\u0435\u043d\u0438\u0442\u044c\u0441\u044f.",
+                        "Text, bold/italic, colour, pictures and tables are kept. Complex design (columns, text wrapped around pictures, special fonts) may change."),
                         files, MIME_PDF);
             } catch (Throwable e) {
                 say(tr("Word fayl PDF qilinmadi.", "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u0440\u0435\u0432\u0440\u0430\u0442\u0438\u0442\u044c Word \u0432 PDF.", "Could not convert the Word file to PDF."));
             } finally {
-                doc.close();
                 if (tmp != null) {
                     tmp.delete();
                 }
@@ -1280,37 +1197,41 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
                     say(tr("PDF juda katta (30 MB gacha bo'lsin).", "PDF \u0441\u043b\u0438\u0448\u043a\u043e\u043c \u0431\u043e\u043b\u044c\u0448\u043e\u0439 (\u0434\u043e 30 \u041c\u0411).", "The PDF is too big (up to 30 MB)."));
                     return;
                 }
-                AssistantDocs.PdfResult res = AssistantDocs.extractPdfText(data);
+                AssistantDocs.RichResult rich = AssistantDocs.extractPdfRich(data);
                 data = null;
-                if (res.encrypted) {
+                if (rich.encrypted) {
                     say(tr("Bu PDF parol bilan himoyalangan, ochib bo'lmadi.", "\u042d\u0442\u043e\u0442 PDF \u0437\u0430\u0449\u0438\u0449\u0451\u043d \u043f\u0430\u0440\u043e\u043b\u0435\u043c, \u043e\u0442\u043a\u0440\u044b\u0442\u044c \u043d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c.", "This PDF is password-protected and cannot be opened."));
                     return;
                 }
-                boolean anyText = false;
-                for (String p : res.pages) {
-                    if (!p.trim().isEmpty()) {
-                        anyText = true;
-                        break;
-                    }
-                }
-                if (!anyText) {
-                    say(tr("PDF dan matn chiqmadi. Bu skaner qilingan (rasmli) PDF bo'lishi mumkin: unda matn emas, rasm bor.",
-                            "\u0422\u0435\u043a\u0441\u0442 \u0438\u0437 PDF \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d. \u0412\u043e\u0437\u043c\u043e\u0436\u043d\u043e, \u044d\u0442\u043e \u0441\u043a\u0430\u043d (\u043a\u0430\u0440\u0442\u0438\u043d\u043a\u0430): \u0432 \u043d\u0451\u043c \u043d\u0435\u0442 \u0442\u0435\u043a\u0441\u0442\u0430.",
-                            "No text found in the PDF. It may be a scan (a picture): it has no text inside."));
+                AssistantPdfWord.Result conv = AssistantPdfWord.convert(rich);
+                if (conv.textLines == 0 && conv.pictures == 0) {
+                    say(tr("PDF dan matn ham, rasm ham chiqmadi. Bu PDF'ni o'qib bo'lmadi.",
+                            "\u0418\u0437 PDF \u043d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0438\u0437\u0432\u043b\u0435\u0447\u044c \u043d\u0438 \u0442\u0435\u043a\u0441\u0442, \u043d\u0438 \u043a\u0430\u0440\u0442\u0438\u043d\u043a\u0438. \u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u0440\u043e\u0447\u0438\u0442\u0430\u0442\u044c \u044d\u0442\u043e\u0442 PDF.",
+                            "Neither text nor pictures could be read from this PDF."));
                     return;
                 }
-                byte[] docx = AssistantDocs.writeDocx(AssistantDocs.pagesToParagraphs(res.pages));
                 File out = new File(newResultDir(), base + ".docx");
                 try (FileOutputStream fo = new FileOutputStream(out)) {
-                    fo.write(docx);
+                    fo.write(conv.docx);
                 }
                 ArrayList<File> files = new ArrayList<>();
                 files.add(out);
-                sayResult(ready() + out.getName() + "\n" + res.pages.size() + pagesWord() + sizeText(out.length())
-                        + "\n" + tr("Diqqat: faqat matn o'tadi. Rasm, jadval va shakl saqlanmaydi. Murakkab PDF'larda matn tartibi biroz o'zgarishi mumkin.",
-                        "\u0412\u043d\u0438\u043c\u0430\u043d\u0438\u0435: \u043f\u0435\u0440\u0435\u043d\u043e\u0441\u0438\u0442\u0441\u044f \u0442\u043e\u043b\u044c\u043a\u043e \u0442\u0435\u043a\u0441\u0442. \u041a\u0430\u0440\u0442\u0438\u043d\u043a\u0438, \u0442\u0430\u0431\u043b\u0438\u0446\u044b \u0438 \u043e\u0444\u043e\u0440\u043c\u043b\u0435\u043d\u0438\u0435 \u043d\u0435 \u0441\u043e\u0445\u0440\u0430\u043d\u044f\u044e\u0442\u0441\u044f. \u0412 \u0441\u043b\u043e\u0436\u043d\u044b\u0445 PDF \u043f\u043e\u0440\u044f\u0434\u043e\u043a \u0442\u0435\u043a\u0441\u0442\u0430 \u043c\u043e\u0436\u0435\u0442 \u043d\u0435\u043c\u043d\u043e\u0433\u043e \u043e\u0442\u043b\u0438\u0447\u0430\u0442\u044c\u0441\u044f.",
-                        "Note: only text is converted. Pictures, tables and layout are not kept. In complex PDFs the text order may differ a little."),
-                        files, MIME_DOCX);
+                String note;
+                if (conv.textLines == 0) {
+                    note = tr("PDF'da matn yo'q: bu skaner (rasm). Sahifalar rasm bo'lib Word'ga qo'yildi, matn tanilmadi (tanish uchun alohida dastur kerak).",
+                            "\u0412 PDF \u043d\u0435\u0442 \u0442\u0435\u043a\u0441\u0442\u0430: \u044d\u0442\u043e \u0441\u043a\u0430\u043d. \u0421\u0442\u0440\u0430\u043d\u0438\u0446\u044b \u0432\u0441\u0442\u0430\u0432\u043b\u0435\u043d\u044b \u0432 Word \u043a\u0430\u043a \u043a\u0430\u0440\u0442\u0438\u043d\u043a\u0438, \u0442\u0435\u043a\u0441\u0442 \u043d\u0435 \u0440\u0430\u0441\u043f\u043e\u0437\u043d\u0430\u043d (\u043d\u0443\u0436\u043d\u0430 \u043e\u0442\u0434\u0435\u043b\u044c\u043d\u0430\u044f \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u0430 OCR).",
+                            "The PDF has no text: it is a scan. Pages were placed in Word as pictures, the text is not recognised (this needs a separate OCR program).");
+                } else {
+                    note = tr("Matn, rasmlar (" + conv.pictures + " ta) va jadvallar (" + conv.tables + " ta) o'tdi. Jadvallar matn joylashuviga qarab aniqlanadi, murakkab PDF'larda tartib o'zgarishi mumkin.",
+                            "\u0422\u0435\u043a\u0441\u0442, \u043a\u0430\u0440\u0442\u0438\u043d\u043a\u0438 (" + conv.pictures + ") \u0438 \u0442\u0430\u0431\u043b\u0438\u0446\u044b (" + conv.tables + ") \u043f\u0435\u0440\u0435\u043d\u0435\u0441\u0435\u043d\u044b. \u0422\u0430\u0431\u043b\u0438\u0446\u044b \u043e\u043f\u0440\u0435\u0434\u0435\u043b\u044f\u044e\u0442\u0441\u044f \u043f\u043e \u0440\u0430\u0441\u043f\u043e\u043b\u043e\u0436\u0435\u043d\u0438\u044e \u0442\u0435\u043a\u0441\u0442\u0430, \u0432 \u0441\u043b\u043e\u0436\u043d\u044b\u0445 PDF \u043f\u043e\u0440\u044f\u0434\u043e\u043a \u043c\u043e\u0436\u0435\u0442 \u043e\u0442\u043b\u0438\u0447\u0430\u0442\u044c\u0441\u044f.",
+                            "Text, pictures (" + conv.pictures + ") and tables (" + conv.tables + ") were converted. Tables are guessed from how the text is lined up; in complex PDFs the order may differ.");
+                }
+                if (rich.skippedImages > 0) {
+                    note += "\n" + tr(rich.skippedImages + " ta rasm o'tkazib yuborildi (formati qo'llanmaydi).",
+                            rich.skippedImages + " \u043a\u0430\u0440\u0442\u0438\u043d\u043e\u043a \u043f\u0440\u043e\u043f\u0443\u0449\u0435\u043d\u043e (\u0444\u043e\u0440\u043c\u0430\u0442 \u043d\u0435 \u043f\u043e\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u0435\u0442\u0441\u044f).",
+                            rich.skippedImages + " pictures were skipped (unsupported format).");
+                }
+                sayResult(ready() + out.getName() + "\n" + rich.pages.size() + pagesWord() + sizeText(out.length()) + "\n" + note, files, MIME_DOCX);
             } catch (Throwable e) {
                 say(tr("PDF Word qilinmadi.", "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u0440\u0435\u0432\u0440\u0430\u0442\u0438\u0442\u044c PDF \u0432 Word.", "Could not convert the PDF to Word."));
             }
