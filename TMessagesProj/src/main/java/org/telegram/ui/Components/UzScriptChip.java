@@ -107,6 +107,10 @@ public class UzScriptChip {
     private TextView chip;
     private final Actions actions;
     private PopupWindow optsPopup;
+    private PopupWindow voicePopup;
+    private UzVoice voice;
+    private int lastVx = Integer.MIN_VALUE;
+    private int lastVy = Integer.MIN_VALUE;
     private int lastOx = Integer.MIN_VALUE;
     private int lastOy = Integer.MIN_VALUE;
     private android.widget.LinearLayout optsRow;
@@ -136,7 +140,8 @@ public class UzScriptChip {
     private android.widget.LinearLayout chipRow;
 
     private final ViewTreeObserver.OnPreDrawListener preDraw = () -> {
-        if (popup != null && popup.isShowing() || optsPopup != null && optsPopup.isShowing()) {
+        if (popup != null && popup.isShowing() || optsPopup != null && optsPopup.isShowing()
+                || voicePopup != null && voicePopup.isShowing()) {
             reposition();
         }
         return true;
@@ -198,6 +203,7 @@ public class UzScriptChip {
                 }
                 hide();
                 hideOpts();
+                hideVoice();
             }
         });
         if (edit.isAttachedToWindow()) {
@@ -220,6 +226,11 @@ public class UzScriptChip {
                 showOpts();
             } else {
                 hideOpts();
+            }
+            if (actions != null && actions.available() && edit.isShown()) {
+                showVoice();
+            } else {
+                hideVoice();
             }
         } catch (Throwable ignored) {
         }
@@ -321,6 +332,9 @@ public class UzScriptChip {
         try {
             if (optsPopup != null && optsPopup.isShowing()) {
                 repositionOpts();
+            }
+            if (voicePopup != null && voicePopup.isShowing()) {
+                repositionVoice();
             }
             if (styleOpen) {
                 updateActive();
@@ -541,6 +555,74 @@ public class UzScriptChip {
                 optsPopup.dismiss();
             } catch (Throwable ignored) {
             }
+        }
+    }
+
+    /* ---------------- voice typing ---------------- */
+
+    private int[] voiceTarget() {
+        int size = dp(44);
+        int[] loc = new int[2];
+        edit.getLocationOnScreen(loc);
+        int x = edit.getRootView().getWidth() - size - dp(12);
+        if (optsPopup != null && optsPopup.isShowing() && optsRow != null) {
+            optsRow.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            x -= optsRow.getMeasuredWidth() + dp(8);
+        }
+        int y = loc[1] - size - dp(10);
+        return new int[]{x, y};
+    }
+
+    private void showVoice() {
+        if (edit.getWindowToken() == null) {
+            return;
+        }
+        try {
+            if (voicePopup == null) {
+                voice = new UzVoice(edit);
+                voicePopup = new PopupWindow(voice.view(), dp(44), dp(44));
+                voicePopup.setFocusable(false);
+                voicePopup.setOutsideTouchable(false);
+                voicePopup.setTouchable(true);
+                voicePopup.setInputMethodMode(PopupWindow.INPUT_METHOD_NOT_NEEDED);
+                voicePopup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+                voicePopup.setElevation(dp(6));
+            }
+            if (!voicePopup.isShowing()) {
+                int[] pos = voiceTarget();
+                voicePopup.showAtLocation(edit.getRootView(), Gravity.TOP | Gravity.START, pos[0], pos[1]);
+                lastVx = pos[0];
+                lastVy = pos[1];
+            } else {
+                repositionVoice();
+            }
+        } catch (Throwable ignored) {
+            voicePopup = null;
+        }
+    }
+
+    private void repositionVoice() {
+        try {
+            int[] pos = voiceTarget();
+            if (pos[0] != lastVx || pos[1] != lastVy) {
+                lastVx = pos[0];
+                lastVy = pos[1];
+                voicePopup.update(pos[0], pos[1], dp(44), dp(44));
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void hideVoice() {
+        try {
+            if (voice != null) {
+                voice.release();
+            }
+            if (voicePopup != null) {
+                voicePopup.dismiss();
+            }
+        } catch (Throwable ignored) {
         }
     }
 
