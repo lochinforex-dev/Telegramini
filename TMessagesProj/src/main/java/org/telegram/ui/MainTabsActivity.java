@@ -95,7 +95,8 @@ import me.vkryl.android.animator.FactorAnimator;
 
 public class MainTabsActivity extends ViewPagerActivity implements NotificationCenter.NotificationCenterDelegate, FactorAnimator.Target {
 
-    public static final int TABS_COUNT = 4;
+    // FastMessenger: 4 -> 5 (Calendar tab added)
+    public static final int TABS_COUNT = 5;
     /**
      * The first two pages follow the news_feed app config: News, Chats when it lets this user have News; Chats, Contacts
      * when it doesn't. The app starts at Chats either way ({@link #getStartPosition}).
@@ -107,8 +108,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         return newsTabShown ? 0 : 1;
     }
     /** Settings, or Calls when the user asked for that tab; with News there is no Calls tab. */
-    private static final int POSITION_CALLS_OR_SETTINGS = 2;
-    private static final int POSITION_PROFILE = 3;
+    private static final int POSITION_CALENDAR = 2;            // FastMessenger: Calendar tab
+    private static final int POSITION_CALLS_OR_SETTINGS = 3;
+    private static final int POSITION_PROFILE = 4;
 
     private static final int INDEX_CHATS = 0;
     private static final int INDEX_NEWS = 1;
@@ -116,15 +118,17 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     private static final int INDEX_SETTINGS = 3;
     private static final int INDEX_CALLS = 4;
     private static final int INDEX_PROFILE = 5;
+    private static final int INDEX_CALENDAR = 6;              // FastMessenger: Calendar tab
 
     /** The tabs left to right: News before Chats, Contacts after it (only one of the two is shown). */
-    private static final int[] TABS_ORDER = {INDEX_NEWS, INDEX_CHATS, INDEX_CONTACTS, INDEX_SETTINGS, INDEX_CALLS, INDEX_PROFILE};
+    private static final int[] TABS_ORDER = {INDEX_NEWS, INDEX_CHATS, INDEX_CONTACTS, INDEX_CALENDAR, INDEX_SETTINGS, INDEX_CALLS, INDEX_PROFILE};
 
     private int indexToPosition(int index) {
         switch (index) {
             case INDEX_CHATS: return positionChats();
             case INDEX_NEWS:
             case INDEX_CONTACTS: return positionNewsOrContacts();
+            case INDEX_CALENDAR: return POSITION_CALENDAR;
             case INDEX_SETTINGS:
             case INDEX_CALLS: return POSITION_CALLS_OR_SETTINGS;
             default: return POSITION_PROFILE;
@@ -371,19 +375,17 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         tabsView = new MainTabsLayout(context, resourceProvider);
         tabsView.setClipChildren(false);
         tabsView.setPadding(dp(DialogsActivity.MAIN_TABS_MARGIN + 4), dp(DialogsActivity.MAIN_TABS_MARGIN + 4), dp(DialogsActivity.MAIN_TABS_MARGIN + 4), dp(DialogsActivity.MAIN_TABS_MARGIN + 4));
-        // CHANGED: 328 -> 392 so that 5 tabs fit
         tabsView.setMaxWidth(dp(392 + DialogsActivity.MAIN_TABS_MARGIN * 2));
 
-        tabs = new GlassTabView[INDEX_PROFILE + 1];
+        tabs = new GlassTabView[INDEX_CALENDAR + 1];
         tabs[INDEX_CHATS] = GlassTabView.createMainTab(context, resourceProvider, GlassTabView.TabAnimation.CHATS, R.string.MainTabsChats);
         tabs[INDEX_NEWS] = GlassTabView.createMainTab(context, resourceProvider, GlassTabView.TabAnimation.NEWS, R.string.NewsTitle);
         tabs[INDEX_CONTACTS] = GlassTabView.createMainTab(context, resourceProvider, GlassTabView.TabAnimation.CONTACTS, R.string.MainTabsContacts);
-        // NEW: Calendar tab (icon temporarily reuses the Contacts animation)
-        tabs[INDEX_CALENDAR] = GlassTabView.createMainTab(context, resourceProvider, GlassTabView.TabAnimation.CALENDAR, R.string.MainTabsCalendar);
-        // label follows the Telegram app language (Taqvim / Календарь / Calendar)
-        tabs[INDEX_CALENDAR].setText(CalendarTabActivity.getCalendarTitle());
         tabs[INDEX_SETTINGS] = GlassTabView.createMainTab(context, resourceProvider, GlassTabView.TabAnimation.SETTINGS, R.string.Settings);
         tabs[INDEX_CALLS] = GlassTabView.createMainTab(context, resourceProvider, GlassTabView.TabAnimation.CALLS, R.string.MainTabsCalls);
+        // FastMessenger: Calendar tab (label follows the app language)
+        tabs[INDEX_CALENDAR] = GlassTabView.createMainTab(context, resourceProvider, GlassTabView.TabAnimation.CALENDAR, R.string.MainTabsCalendar);
+        tabs[INDEX_CALENDAR].setText(CalendarTabActivity.getCalendarTitle());
         tabs[INDEX_PROFILE] = GlassTabView.createAvatar(context, resourceProvider, currentAccount, R.string.MainTabsProfile);
         tabs[INDEX_CHATS].setOnLongClickListener(this::openFoldersSelector);
         tabs[INDEX_CONTACTS].setOnLongClickListener(this::openContactsSelector);
@@ -886,7 +888,6 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             args.putBoolean("hasMainTabs", true);
             return new ContactsActivity(args);
         } else if (position == POSITION_CALENDAR) {
-            // NEW: Calendar tab
             return new CalendarTabActivity();
         } else if (position == POSITION_CALLS_OR_SETTINGS) {
             if (callsTabShown) {
