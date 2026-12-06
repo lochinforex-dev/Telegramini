@@ -8697,6 +8697,7 @@ public class ChatActivityEnterView extends FrameLayout implements
 
             @Override
             public void afterTextChanged(Editable editable) {
+                checkIosIconVibrant(); // [INPUT-ICON-VIBRANT] the placeholder's layer only while empty
                 if (ignorePrevTextChange) {
                     return;
                 }
