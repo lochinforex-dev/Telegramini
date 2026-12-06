@@ -2897,6 +2897,8 @@ public class ChatActivityEnterView extends FrameLayout implements
                     })
                     .show();
             });
+            org.telegram.ui.Components.UzVoice fmVoice = new org.telegram.ui.Components.UzVoice(context, this);
+            attachLayout.addView(fmVoice.view(), LayoutHelper.createLinear(DEFAULT_HEIGHT, DEFAULT_HEIGHT));
             attachLayout.addView(fmQuickButton, LayoutHelper.createLinear(DEFAULT_HEIGHT, DEFAULT_HEIGHT));
             fmQuickButtonShown = true;
 
@@ -3830,7 +3832,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 innerTranslationX = translationX;
                 super.setTranslationX(
                     dp(-DEFAULT_HEIGHT) +
-                    dp(fmQuickButtonShown ? -DEFAULT_HEIGHT : 0) +
+                    dp(fmQuickButtonShown ? -2 * DEFAULT_HEIGHT : 0) +
                     innerTranslationX + attachLayoutPaddingTranslationX + attachLayoutTranslationX +
                     dp(giftButton != null && giftButton.getVisibility() == View.VISIBLE ? -DEFAULT_HEIGHT : 0) * (giftButton == null ? 0 : giftButton.getAlpha()) +
                     dp(botButton != null && botButton.getVisibility() == VISIBLE ? -DEFAULT_HEIGHT : 0) * (botButton == null ? 0 : botButton.getAlpha())

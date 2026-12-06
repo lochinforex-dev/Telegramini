@@ -41,7 +41,8 @@ public class UzVoice implements RecognitionListener, NotificationCenter.Notifica
 
     private static final int REQ_AUDIO = 7782;
 
-    private final EditText edit;
+    private final android.view.View root;
+    private EditText edit;
     private final TextView button;
     private SpeechRecognizer recognizer;
     private boolean listening;
@@ -49,14 +50,13 @@ public class UzVoice implements RecognitionListener, NotificationCenter.Notifica
     private int insertStart = -1;
     private int insertLen;
 
-    public UzVoice(EditText edit) {
-        this.edit = edit;
-        Context ctx = edit.getContext();
+    /** root = the whole input panel; the message field is looked up inside it when needed. */
+    public UzVoice(Context ctx, android.view.View root) {
+        this.root = root;
         button = new TextView(ctx);
         button.setText("🎤");
         button.setTextSize(20);
         button.setGravity(Gravity.CENTER);
-        button.setTextColor(0xFF1A7FD0);
         paint(false);
         button.setOnClickListener(v -> toggle());
         button.setOnLongClickListener(v -> {
@@ -76,16 +76,16 @@ public class UzVoice implements RecognitionListener, NotificationCenter.Notifica
     private void paint(boolean red) {
         GradientDrawable d = new GradientDrawable();
         d.setShape(GradientDrawable.OVAL);
-        d.setColor(red ? 0xFFE53935 : Color.WHITE);
+        d.setColor(red ? 0xFFE53935 : Color.TRANSPARENT);
         d.setStroke(dp(2), red ? 0xFFE53935 : 0xFF1A7FD0);
-        button.setBackground(d);
+        button.setBackground(new android.graphics.drawable.InsetDrawable(d, dp(5)));
         button.setTextColor(red ? Color.WHITE : 0xFF1A7FD0);
     }
 
     /* ---------------- language ---------------- */
 
     private SharedPrefs prefs() {
-        return new SharedPrefs(edit.getContext());
+        return new SharedPrefs(button.getContext());
     }
 
     private static class SharedPrefs {
@@ -149,7 +149,7 @@ public class UzVoice implements RecognitionListener, NotificationCenter.Notifica
                     cur = i;
                 }
             }
-            new AlertDialog.Builder(edit.getContext())
+            new AlertDialog.Builder(button.getContext())
                     .setTitle(tr("Ovoz tili", "Язык голоса", "Voice language"))
                     .setSingleChoiceItems(labels, cur, (d, which) -> {
                         prefs().lang(codes[which]);
@@ -177,7 +177,7 @@ public class UzVoice implements RecognitionListener, NotificationCenter.Notifica
 
     private void toast(String s) {
         try {
-            Toast.makeText(edit.getContext(), s, Toast.LENGTH_SHORT).show();
+            Toast.makeText(button.getContext(), s, Toast.LENGTH_SHORT).show();
         } catch (Throwable ignored) {
         }
     }
@@ -185,7 +185,7 @@ public class UzVoice implements RecognitionListener, NotificationCenter.Notifica
     /* ---------------- start / stop ---------------- */
 
     private Activity activity() {
-        Context c = edit.getContext();
+        Context c = button.getContext();
         while (c instanceof ContextWrapper) {
             if (c instanceof Activity) {
                 return (Activity) c;
@@ -203,9 +203,28 @@ public class UzVoice implements RecognitionListener, NotificationCenter.Notifica
         }
     }
 
+    private static EditText findEdit(android.view.View v) {
+        if (v instanceof EditText) {
+            return (EditText) v;
+        }
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                EditText r = findEdit(g.getChildAt(i));
+                if (r != null) {
+                    return r;
+                }
+            }
+        }
+        return null;
+    }
+
     private void start() {
+        if (edit == null) {
+            edit = findEdit(root);
+        }
         Activity act = activity();
-        if (act == null) {
+        if (act == null || edit == null) {
             return;
         }
         if (Build.VERSION.SDK_INT >= 23 && act.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -232,7 +251,8 @@ public class UzVoice implements RecognitionListener, NotificationCenter.Notifica
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, t);
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, t);
             i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-            i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+            i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+            i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false);
             i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, act.getPackageName());
             Editable e = edit.getText();
             insertStart = Math.max(0, edit.getSelectionStart());
@@ -322,12 +342,24 @@ public class UzVoice implements RecognitionListener, NotificationCenter.Notifica
             mode = 0;
         }
         try {
+            // one kind of apostrophe (oʻ, o’, o` -> o'), then the chosen writing system
+            String lat = text;
+            if (UzScript.detect(lat) == UzScript.CYR) {
+                lat = UzScript.convert(lat, UzScript.CYR, UzScript.LAT);
+            }
+            lat = lat.replace('\u2018', '\'').replace('\u2019', '\'').replace('\u02BB', '\'')
+                    .replace('\u02BC', '\'').replace('`', '\'').replace('\u00B4', '\'');
+            try {
+                lat = UzScript.normalizeLatin(lat);
+            } catch (Throwable ignored) {
+            }
             if (mode == 1) {
-                return UzScript.convert(UzScript.convert(text, UzScript.CYR, UzScript.LAT), UzScript.LAT, UzScript.NEW);
+                return UzScript.convert(lat, UzScript.LAT, UzScript.NEW);
             }
             if (mode == 2) {
-                return UzScript.convert(UzScript.convert(text, UzScript.CYR, UzScript.LAT), UzScript.LAT, UzScript.CYR);
+                return UzScript.convert(lat, UzScript.LAT, UzScript.CYR);
             }
+            return lat;
         } catch (Throwable ignored) {
         }
         return text;
@@ -346,6 +378,15 @@ public class UzVoice implements RecognitionListener, NotificationCenter.Notifica
             int start = Math.min(insertStart, e.length());
             int end = Math.min(start + insertLen, e.length());
             // a space before the new words when the field already has text
+            if (out.length() > 0 && Character.isLowerCase(out.charAt(0))) {
+                int k = start - 1;
+                while (k >= 0 && Character.isWhitespace(e.charAt(k))) {
+                    k--;
+                }
+                if (k < 0 || ".!?".indexOf(e.charAt(k)) >= 0) {
+                    out = Character.toUpperCase(out.charAt(0)) + out.substring(1);
+                }
+            }
             String lead = (start > 0 && !Character.isWhitespace(e.charAt(start - 1))) ? " " : "";
             String s = lead + out;
             e.replace(start, end, s);
