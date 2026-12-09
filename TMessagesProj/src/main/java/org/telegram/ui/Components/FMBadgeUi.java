@@ -204,6 +204,13 @@ public class FMBadgeUi {
         final int id = selected;
         TLRPC.User me = UserConfig.getInstance(account).getCurrentUser();
         long[] act = FMBadge.active(me);
+        if (act == null) {
+            // the name was edited in Telegram and the code was lost, but the paid 12 hours may still be running
+            long until = prefs().getLong("pass_until", 0);
+            if (until > System.currentTimeMillis()) {
+                act = new long[]{0, until};
+            }
+        }
         if (act != null) {
             // the 12 hours are already paid: changing the picture does not need a new ad
             apply(account, id, act[1], () -> toast(t("Belgi almashtirildi", "Значок заменён", "Badge changed")));
@@ -233,7 +240,7 @@ public class FMBadgeUi {
             @Override
             public void onLoaded(RewardedAd ad) {
                 AdMobHelper.showRewarded(activity, ad, () -> {
-                    prefs().edit().putLong("last_ad", System.currentTimeMillis()).apply();
+                    prefs().edit().putLong("last_ad", System.currentTimeMillis()).putLong("pass_until", System.currentTimeMillis() + FMBadge.PASS_MS).apply();
                     // the ad screen is still closing: wait a moment
                     AndroidUtilities.runOnUIThread(() -> apply(account, id, System.currentTimeMillis() + FMBadge.PASS_MS,
                             () -> toast(t("Belgi qo'yildi, 12 soat turadi", "Значок поставлен на 12 часов", "Badge set for 12 hours"))), 250);
