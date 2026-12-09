@@ -1584,6 +1584,17 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                                 emojiStatus.setParticles(false, false);
                             }
                         }
+                        // FastMessenger badge: only where Telegram's own Premium badge is not shown
+                        if (!drawPremium && drawScam == 0 && !drawVerified) {
+                            android.graphics.drawable.Drawable fmBadge = org.telegram.ui.Components.FMBadge.forUser(user, emojiStatusView);
+                            if (fmBadge != null) {
+                                drawPremium = true;
+                                nameLayoutEllipsizeByGradient = true;
+                                emojiStatus.center = LocaleController.isRTL;
+                                emojiStatus.set(fmBadge, false);
+                                emojiStatus.setParticles(false, false);
+                            }
+                        }
                     }
                     if (dialogBotVerificationIcon != 0 && drawBotVerified) {
                         botVerification.set(dialogBotVerificationIcon, false);
