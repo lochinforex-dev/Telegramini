@@ -709,7 +709,8 @@ public class UserCell extends FrameLayout implements NotificationCenter.Notifica
             }
             nameTextView.setRightDrawableTopPadding(-dp(0.5f));
         } else {
-            nameTextView.setRightDrawable(null);
+            Drawable fmBadge = currentUser != null ? org.telegram.ui.Components.FMBadge.forUser(currentUser, nameTextView, dp(18)) : null;
+            nameTextView.setRightDrawable(fmBadge);
             nameTextView.setRightDrawableTopPadding(0);
         }
         if (currentStatus != null) {
