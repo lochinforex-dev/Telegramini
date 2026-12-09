@@ -11859,7 +11859,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     nameTextView.setRightDrawable(getEmojiStatusDrawable(null, true, true));
                     nameTextViewRightDrawableContentDescription = LocaleController.getString(R.string.AccDescrPremium);
                 } else {
-                    nameTextView.setRightDrawable(null);
+                    Drawable fmBadge = org.telegram.ui.Components.FMBadge.forUser(user, nameTextView, AndroidUtilities.dp(24));
+                    nameTextView.setRightDrawable(fmBadge);
                     nameTextViewRightDrawableContentDescription = null;
                 }
                 if (leftIcon == null && currentEncryptedChat == null && user.bot_verification_icon != 0) {
