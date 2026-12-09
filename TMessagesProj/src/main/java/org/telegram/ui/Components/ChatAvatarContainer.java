@@ -1003,7 +1003,14 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
             rightDrawableIsScamOrVerified = false;
             rightDrawableContentDescription = getString(R.string.AccDescrPremium);
         } else {
-            titleTextView.setRightDrawable(null);
+            Drawable fmBadge = null;
+            try {
+                if (parentFragment != null && !scam && !fake && !spam && !verified) {
+                    fmBadge = FMBadge.forUser(parentFragment.getCurrentUser(), titleTextView, AndroidUtilities.dp(20));
+                }
+            } catch (Throwable ignore) {
+            }
+            titleTextView.setRightDrawable(fmBadge);
             rightDrawableContentDescription = null;
         }
         checkActionBar(animated);

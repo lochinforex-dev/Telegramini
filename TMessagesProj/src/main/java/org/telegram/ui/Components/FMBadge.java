@@ -156,14 +156,100 @@ public class FMBadge {
         return r;
     }
 
+    private static boolean valid(long[] r) {
+        long now = System.currentTimeMillis();
+        return r != null && r[1] >= now && r[1] <= now + PASS_MS + 60L * 60L * 1000L;
+    }
+
+    // Telegram shows a saved contact under the name from the viewer's phonebook, so the code in the first name is
+    // lost. For contacts the code is read from the bio (about) instead.
+    private static final java.util.HashMap<Long, long[]> bioBadge = new java.util.HashMap<>();
+    private static final java.util.HashMap<Long, Long> bioAt = new java.util.HashMap<>();
+    private static final java.util.ArrayDeque<TLRPC.User> queue = new java.util.ArrayDeque<>();
+    private static boolean busy, reloadPending;
+
+    /** {id, expiryMs} from the name, or (for saved contacts) from the bio; null when there is no valid badge */
+    public static synchronized long[] activeWithBio(TLRPC.User user) {
+        long[] r = active(user);
+        if (r != null) {
+            return r;
+        }
+        if (user == null || !(user.contact || user.mutual_contact) || user.bot) {
+            return null;
+        }
+        int account = org.telegram.messenger.UserConfig.selectedAccount;
+        TLRPC.UserFull full = org.telegram.messenger.MessagesController.getInstance(account).getUserFull(user.id);
+        if (full != null && full.about != null) {
+            long[] b = read(full.about);
+            bioBadge.put(user.id, valid(b) ? b : null);
+            bioAt.put(user.id, System.currentTimeMillis());
+        }
+        Long at = bioAt.get(user.id);
+        long now = System.currentTimeMillis();
+        if (at == null || now - at > 10L * 60L * 1000L) {
+            bioAt.put(user.id, now);
+            queue.add(user);
+            pump(account);
+        }
+        long[] c = bioBadge.get(user.id);
+        return valid(c) ? c : null;
+    }
+
+    private static void pump(final int account) {
+        if (busy || queue.isEmpty()) {
+            return;
+        }
+        busy = true;
+        final TLRPC.User u = queue.poll();
+        AndroidUtilities.runOnUIThread(() -> {
+            try {
+                org.telegram.messenger.MessagesController.getInstance(account).loadFullUser(u, 0, true, full -> {
+                    synchronized (FMBadge.class) {
+                        long[] b = full != null && full.about != null ? read(full.about) : null;
+                        bioBadge.put(u.id, valid(b) ? b : null);
+                        bioAt.put(u.id, System.currentTimeMillis());
+                        if (b != null && !reloadPending) {
+                            reloadPending = true;
+                            AndroidUtilities.runOnUIThread(() -> {
+                                reloadPending = false;
+                                org.telegram.messenger.NotificationCenter.getInstance(account).postNotificationName(org.telegram.messenger.NotificationCenter.dialogsNeedReload);
+                                org.telegram.messenger.NotificationCenter.getInstance(account).postNotificationName(org.telegram.messenger.NotificationCenter.updateInterfaces, org.telegram.messenger.MessagesController.UPDATE_MASK_NAME);
+                            }, 700);
+                        }
+                    }
+                });
+            } catch (Throwable e) {
+                FileLog.e(e);
+            }
+            AndroidUtilities.runOnUIThread(() -> {
+                synchronized (FMBadge.class) {
+                    busy = false;
+                    pump(account);
+                }
+            }, 800);
+        });
+    }
+
     /** the drawable for the chat list: null when the user has no valid badge */
     @Nullable
     public static Drawable forUser(TLRPC.User user, View host) {
-        long[] r = active(user);
+        long[] r = activeWithBio(user);
         if (r == null) {
             return null;
         }
         return new BadgeDrawable((int) r[0], host, true);
+    }
+
+    /** same, with the size in pixels (profile page, chat header) */
+    @Nullable
+    public static Drawable forUser(TLRPC.User user, View host, int sizePx) {
+        long[] r = activeWithBio(user);
+        if (r == null) {
+            return null;
+        }
+        BadgeDrawable d = new BadgeDrawable((int) r[0], host, true);
+        d.setSize(sizePx);
+        return d;
     }
 
     // ---------------------------------------------------------------- pictures
@@ -287,6 +373,10 @@ public class FMBadge {
             shinePaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP));
             shinePaint.setShader(shineShader);
             sparkPaint.setColor(0xFFFFFFFF);
+        }
+
+        public int getId() {
+            return id;
         }
 
         public void setSize(int px) {

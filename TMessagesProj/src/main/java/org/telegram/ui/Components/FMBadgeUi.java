@@ -252,7 +252,21 @@ public class FMBadgeUi {
     // ------------------------------------------------------------------ write the code into the name
 
     /** id = 0 removes the badge. Only the owner's own tap leads here; the app never edits a name by itself. */
-    public static void apply(final int account, int id, long expiryMs, final Runnable done) {
+    public static void apply(final int account, final int id, final long expiryMs, final Runnable done) {
+        final TLRPC.User cur = UserConfig.getInstance(account).getCurrentUser();
+        if (cur == null) {
+            return;
+        }
+        TLRPC.UserFull uf = MessagesController.getInstance(account).getUserFull(cur.id);
+        if (uf == null) {
+            // the bio is needed so that saved contacts can see the badge too
+            MessagesController.getInstance(account).loadFullUser(cur, 0, true, full -> applyInner(account, id, expiryMs, done, full));
+            return;
+        }
+        applyInner(account, id, expiryMs, done, uf);
+    }
+
+    private static void applyInner(final int account, int id, long expiryMs, final Runnable done, TLRPC.UserFull uf) {
         final TLRPC.User cur = UserConfig.getInstance(account).getCurrentUser();
         if (cur == null) {
             return;
@@ -272,6 +286,18 @@ public class FMBadgeUi {
         req.flags = 3;
         req.first_name = first;
         req.last_name = last;
+        if (uf != null && uf.about != null) {
+            String about = FMBadge.strip(uf.about) + (id > 0 ? FMBadge.marker(id, expiryMs) : "");
+            if (about.length() <= MessagesController.getInstance(account).getAboutLimit()) {
+                req.flags |= 4;
+                req.about = about;
+                uf.about = about;
+            } else if (id > 0) {
+                toast(t("Belgi qo'yildi, lekin bio'ingiz uzun. Kontaktga saqlaganlar ko'rishi uchun bio'ni 36 belgigacha qisqartiring.",
+                        "Значок установлен, но ваше «О себе» слишком длинное. Чтобы значок видели те, у кого вы в контактах, сократите его до 36 символов.",
+                        "Badge set, but your bio is too long. Shorten it to 36 characters so people who saved you as a contact can see the badge."));
+            }
+        }
         cur.first_name = first;
         cur.last_name = last;
         TLRPC.User user = MessagesController.getInstance(account).getUser(UserConfig.getInstance(account).getClientUserId());
