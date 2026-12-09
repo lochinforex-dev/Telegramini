@@ -855,6 +855,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         items.add(UItem.asHeader("FastMessenger"));
         items.add(SettingCell.Factory.of(40, IconBackgroundColors.RED.top, IconBackgroundColors.RED.bottom, R.drawable.msg_secret, "Maxfiy chatlar", "Chatni parol bilan qulflash"));
         items.add(SettingCell.Factory.of(41, IconBackgroundColors.BLUE.top, IconBackgroundColors.BLUE.bottom, R.drawable.msg_add, TezJavoblarActivity.getTitle(), "Tayyor qisqa javoblar"));
+        items.add(SettingCell.Factory.of(42, IconBackgroundColors.ORANGE_DEEP.top, IconBackgroundColors.ORANGE_DEEP.bottom, R.drawable.settings_premium, "Profil belgisi", "Ismingiz yonida harakatlanuvchi belgi"));
         items.add(UItem.asShadow(null));
         if (!walletAbove && getMessagesController().config.walletAvailable.get()) {
             final GramWallet wallet = GramWallet.getInstance(currentAccount);
@@ -1003,6 +1004,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 break;
             case 41:
                 presentSettingFragment(new TezJavoblarActivity());
+                break;
+            case 42:
+                org.telegram.ui.Components.FMBadgeUi.showPicker(getParentActivity());
                 break;
 
             case 20:
