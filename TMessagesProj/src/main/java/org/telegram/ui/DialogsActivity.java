@@ -3388,7 +3388,18 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 // "Tezkor rasm": lightning button -> camera -> contacts -> one-time photo
                 ActionBarMenuItem tezkorItem = menu.addItem(7777, new TezkorRasmFlow.FlashDrawable(getThemedColor(Theme.key_actionBarDefaultIcon)));
                 tezkorItem.setContentDescription("Tezkor rasm");
-                tezkorItem.setOnClickListener(v -> TezkorRasmFlow.start(DialogsActivity.this));
+                tezkorItem.setOnClickListener(v -> {
+                    if (getParentActivity() == null) {
+                        return;
+                    }
+                    AlertDialog.Builder tb = new AlertDialog.Builder(getParentActivity());
+                    tb.setTitle(TezkorRasmFlow.tr("Rasm yuborish", "Отправить фото", "Send a photo"));
+                    tb.setItems(new CharSequence[]{
+                            TezkorRasmFlow.tr("Bir martalik rasm (shaxsiy chatlar)", "Одноразовое фото (личные чаты)", "View-once photo (private chats)"),
+                            TezkorRasmFlow.tr("Doimiy rasm (chat va guruhlar)", "Обычное фото (чаты и группы)", "Regular photo (chats and groups)")
+                    }, (d, which) -> TezkorRasmFlow.start(DialogsActivity.this, which == 1));
+                    showDialog(tb.create());
+                });
             }
             optionsItem = menu.addItem(4, R.drawable.ic_ab_other);
             optionsItem.setContentDescription(LocaleController.getString(R.string.AccDescrMoreOptions));

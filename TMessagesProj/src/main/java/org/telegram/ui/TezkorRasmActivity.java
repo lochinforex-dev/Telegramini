@@ -29,6 +29,8 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.ChatObject;
+import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.ContactsController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SendMessagesHelper;
@@ -57,8 +59,9 @@ public class TezkorRasmActivity extends BaseFragment {
     private static final int ORANGE_BG = 0xFFFFF4DE;
 
     private final String photoPath;
-    private final ArrayList<TLRPC.User> allContacts = new ArrayList<>();
-    private final ArrayList<TLRPC.User> shown = new ArrayList<>();
+    private final boolean permanent;
+    private final ArrayList<Item> allContacts = new ArrayList<>();
+    private final ArrayList<Item> shown = new ArrayList<>();
     private final HashSet<Long> selected = new HashSet<>();
 
     private RecyclerView list;
@@ -67,15 +70,24 @@ public class TezkorRasmActivity extends BaseFragment {
     private TextView emptyView;
     private boolean sending;
 
+    /** One line of the list: a person, or (for the permanent photo) a group too. */
+    private static class Item {
+        long id;
+        TLRPC.User user;
+        TLRPC.Chat chat;
+        String name = "";
+        String username = "";
+    }
+
     private static SharedPreferences prefs() {
         return ApplicationLoader.applicationContext.getSharedPreferences("tezkor_rasm", Context.MODE_PRIVATE);
     }
 
     /** People chosen the last time: they are shown first and already ticked. */
-    private static HashSet<Long> loadLast() {
+    private HashSet<Long> loadLast() {
         HashSet<Long> set = new HashSet<>();
         try {
-            String raw = prefs().getString("last", "");
+            String raw = prefs().getString(permanent ? "last_perm" : "last", "");
             for (String part : raw.split(",")) {
                 if (!part.trim().isEmpty()) {
                     set.add(Long.parseLong(part.trim()));
@@ -94,12 +106,17 @@ public class TezkorRasmActivity extends BaseFragment {
             }
             sb.append(id);
         }
-        prefs().edit().putString("last", sb.toString()).apply();
+        prefs().edit().putString(permanent ? "last_perm" : "last", sb.toString()).apply();
     }
 
     public TezkorRasmActivity(String photoPath) {
+        this(photoPath, false);
+    }
+
+    public TezkorRasmActivity(String photoPath, boolean permanent) {
         super();
         this.photoPath = photoPath;
+        this.permanent = permanent;
     }
 
     private static String tr(String uz, String ru, String en) {
@@ -110,7 +127,7 @@ public class TezkorRasmActivity extends BaseFragment {
     public View createView(Context context) {
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
         actionBar.setAllowOverlayTitle(false);
-        actionBar.setTitle(tr("Tezkor rasm", "Быстрое фото", "Quick photo"));
+        actionBar.setTitle(permanent ? tr("Doimiy rasm", "Обычное фото", "Regular photo") : tr("Tezkor rasm", "Быстрое фото", "Quick photo"));
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {
@@ -145,7 +162,9 @@ public class TezkorRasmActivity extends BaseFragment {
         }
         header.addView(thumb, new LinearLayout.LayoutParams(dp(56), dp(56)));
         TextView note = new TextView(context);
-        note.setText(tr("Rasm bir marta ko'riladi va ochilgach o'chadi.", "Фото можно открыть один раз, после просмотра оно исчезнет.", "The photo can be opened once, then it disappears."));
+        note.setText(permanent
+                ? tr("Rasm oddiy yuboriladi va chatda qoladi. Chat va guruhlarni tanlashingiz mumkin.", "Фото отправится как обычное и останется в чате. Можно выбрать чаты и группы.", "The photo is sent as a regular photo and stays in the chat. You can pick chats and groups.")
+                : tr("Rasm bir marta ko'riladi va ochilgach o'chadi.", "Фото можно открыть один раз, после просмотра оно исчезнет.", "The photo can be opened once, then it disappears."));
         note.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
         note.setTextColor(ORANGE);
         note.setPadding(dp(12), dp(8), dp(12), dp(8));
@@ -160,7 +179,7 @@ public class TezkorRasmActivity extends BaseFragment {
 
         // search field
         EditText search = new EditText(context);
-        search.setHint(tr("Kontaktni qidirish", "Поиск контактов", "Search contacts"));
+        search.setHint(permanent ? tr("Chatni qidirish", "Поиск чатов", "Search chats") : tr("Kontaktni qidirish", "Поиск контактов", "Search contacts"));
         search.setHintTextColor(grayColor);
         search.setTextColor(textColor);
         search.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
@@ -268,47 +287,89 @@ public class TezkorRasmActivity extends BaseFragment {
         }
     }
 
+    private Item userItem(TLRPC.User user) {
+        Item it = new Item();
+        it.id = user.id;
+        it.user = user;
+        String n = UserObject.getUserName(user);
+        it.name = n == null ? "" : n;
+        it.username = user.username == null ? "" : user.username;
+        return it;
+    }
+
     private void loadContacts() {
         allContacts.clear();
+        HashSet<Long> seen = new HashSet<>();
+        if (permanent) {
+            // every chat of the chat list where the user may send a photo
+            ArrayList<TLRPC.Dialog> dialogs = getMessagesController().getAllDialogs();
+            for (int i = 0; i < dialogs.size(); i++) {
+                TLRPC.Dialog d = dialogs.get(i);
+                long id = d.id;
+                if (id == 0 || DialogObject.isEncryptedDialog(id) || DialogObject.isFolderDialogId(id) || !seen.add(id)) {
+                    continue;
+                }
+                if (DialogObject.isUserDialog(id)) {
+                    TLRPC.User user = getMessagesController().getUser(id);
+                    if (user == null || user.deleted || user.bot || user.id == 777000 || UserObject.isReplyUser(user)) {
+                        continue;
+                    }
+                    allContacts.add(userItem(user));
+                } else {
+                    TLRPC.Chat chat = getMessagesController().getChat(-id);
+                    if (chat == null || ChatObject.isForum(chat) || !ChatObject.canSendPhoto(chat) || ChatObject.isNotInChat(chat)) {
+                        continue;
+                    }
+                    Item it = new Item();
+                    it.id = id;
+                    it.chat = chat;
+                    it.name = chat.title == null ? "" : chat.title;
+                    it.username = chat.username == null ? "" : chat.username;
+                    allContacts.add(it);
+                }
+            }
+        }
         ArrayList<TLRPC.TL_contact> contacts = ContactsController.getInstance(currentAccount).contacts;
         for (int i = 0; i < contacts.size(); i++) {
             TLRPC.User user = getMessagesController().getUser(contacts.get(i).user_id);
             if (user == null || user.deleted || user.bot || UserObject.isUserSelf(user) || user.id == 777000) {
                 continue;
             }
-            allContacts.add(user);
+            if (seen.add(user.id)) {
+                allContacts.add(userItem(user));
+            }
         }
         final HashSet<Long> last = loadLast();
         selected.clear();
-        for (TLRPC.User u : allContacts) {
+        for (Item u : allContacts) {
             if (last.contains(u.id)) {
                 selected.add(u.id);
             }
         }
+        final boolean keepOrder = permanent;
         Collections.sort(allContacts, (a, b) -> {
             boolean la = last.contains(a.id);
             boolean lb = last.contains(b.id);
             if (la != lb) {
                 return la ? -1 : 1;
             }
-            String na = UserObject.getUserName(a);
-            String nb = UserObject.getUserName(b);
-            return (na == null ? "" : na).compareToIgnoreCase(nb == null ? "" : nb);
+            if (keepOrder) {
+                return 0; // the order of the chat list
+            }
+            return a.name.compareToIgnoreCase(b.name);
         });
     }
 
     private void applyFilter(String query) {
         String q = query == null ? "" : query.trim().toLowerCase(Locale.getDefault());
         shown.clear();
-        for (TLRPC.User user : allContacts) {
+        for (Item item : allContacts) {
             if (q.isEmpty()) {
-                shown.add(user);
+                shown.add(item);
                 continue;
             }
-            String name = UserObject.getUserName(user);
-            String username = user.username == null ? "" : user.username;
-            if ((name != null && name.toLowerCase(Locale.getDefault()).contains(q)) || username.toLowerCase(Locale.getDefault()).contains(q)) {
-                shown.add(user);
+            if (item.name.toLowerCase(Locale.getDefault()).contains(q) || item.username.toLowerCase(Locale.getDefault()).contains(q)) {
+                shown.add(item);
             }
         }
         if (adapter != null) {
@@ -342,10 +403,10 @@ public class TezkorRasmActivity extends BaseFragment {
         updateSendButton();
         for (Long dialogId : selected) {
             // ttl = view once: Telegram shows "tap to view", opens it one time and then deletes it
-            SendMessagesHelper.prepareSendingPhoto(getAccountInstance(), photoPath, null, dialogId, null, null, null, null, null, null, null, TezkorRasmFlow.ONCE_TTL, null, true, 0, 0, null);
+            SendMessagesHelper.prepareSendingPhoto(getAccountInstance(), photoPath, null, dialogId, null, null, null, null, null, null, null, permanent ? 0 : TezkorRasmFlow.ONCE_TTL, null, true, 0, 0, null);
         }
         if (getParentActivity() != null) {
-            Toast.makeText(getParentActivity(), tr("Tezkor rasm yuborildi", "Быстрое фото отправлено", "Quick photo sent"), Toast.LENGTH_SHORT).show();
+            Toast.makeText(getParentActivity(), permanent ? tr("Rasm yuborildi", "Фото отправлено", "Photo sent") : tr("Tezkor rasm yuborildi", "Быстрое фото отправлено", "Quick photo sent"), Toast.LENGTH_SHORT).show();
         }
         finishFragment();
     }
@@ -376,7 +437,7 @@ public class TezkorRasmActivity extends BaseFragment {
 
         @Override
         public void onBindViewHolder(Holder holder, int position) {
-            final TLRPC.User user = shown.get(position);
+            final Item user = shown.get(position);
             holder.row.bind(user, selected.contains(user.id));
             holder.row.setOnClickListener(v -> {
                 if (selected.contains(user.id)) {
@@ -428,10 +489,15 @@ public class TezkorRasmActivity extends BaseFragment {
             addView(check, clp);
         }
 
-        void bind(TLRPC.User user, boolean checked) {
-            avatarDrawable.setInfo(currentAccount, user);
-            avatar.setForUserOrChat(user, avatarDrawable);
-            name.setText(UserObject.getUserName(user));
+        void bind(Item item, boolean checked) {
+            if (item.user != null) {
+                avatarDrawable.setInfo(currentAccount, item.user);
+                avatar.setForUserOrChat(item.user, avatarDrawable);
+            } else {
+                avatarDrawable.setInfo(currentAccount, item.chat);
+                avatar.setForUserOrChat(item.chat, avatarDrawable);
+            }
+            name.setText(item.name);
             GradientDrawable bg = new GradientDrawable();
             bg.setShape(GradientDrawable.OVAL);
             if (checked) {

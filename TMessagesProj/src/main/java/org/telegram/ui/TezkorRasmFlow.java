@@ -66,6 +66,11 @@ public class TezkorRasmFlow {
     }
 
     public static void start(BaseFragment from) {
+        start(from, false);
+    }
+
+    /** permanent = false: view-once photo for contacts; true: ordinary photo for any chat or group */
+    public static void start(BaseFragment from, boolean permanent) {
         if (from == null) {
             return;
         }
@@ -76,7 +81,7 @@ public class TezkorRasmFlow {
         if (active != null) {
             active.close();
         }
-        active = new Session(activity);
+        active = new Session(activity, permanent);
         active.begin();
     }
 
@@ -85,9 +90,11 @@ public class TezkorRasmFlow {
         private final Activity activity;
         private File file;
         private boolean registered;
+        private final boolean permanent;
 
-        Session(Activity activity) {
+        Session(Activity activity, boolean permanent) {
             this.activity = activity;
+            this.permanent = permanent;
         }
 
         void begin() {
@@ -176,7 +183,7 @@ public class TezkorRasmFlow {
                 AndroidUtilities.runOnUIThread(() -> {
                     BaseFragment last = LaunchActivity.getLastFragment();
                     if (last != null) {
-                        last.presentFragment(new TezkorRasmActivity(path));
+                        last.presentFragment(new TezkorRasmActivity(path, permanent));
                     }
                 });
             }
