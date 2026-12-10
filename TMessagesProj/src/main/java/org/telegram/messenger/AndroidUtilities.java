@@ -4402,6 +4402,21 @@ public class AndroidUtilities {
             }
             if (realMimeType != null && realMimeType.equals("application/vnd.android.package-archive")) {
                 if (restrict) return true;
+                // FastMessenger has no permission to install apps (Google Play rule): explain what to do instead
+                try {
+                    if (activity != null) {
+                        org.telegram.ui.ActionBar.AlertDialog.Builder apkBuilder = new org.telegram.ui.ActionBar.AlertDialog.Builder(activity, resourcesProvider);
+                        apkBuilder.setTitle(org.telegram.ui.TezkorRasmFlow.tr("APK faylni o'rnatish", "Установка APK", "Installing an APK"));
+                        apkBuilder.setMessage(org.telegram.ui.TezkorRasmFlow.tr(
+                                "Xavfsizlik uchun FastMessenger APK o'rnatmaydi. Faylni yuklab oling va telefondagi \"Fayllar\" ilovasidan (Yuklamalar papkasi) oching.",
+                                "В целях безопасности FastMessenger не устанавливает APK. Скачайте файл и откройте его в приложении «Файлы» (папка «Загрузки»).",
+                                "For safety FastMessenger does not install APK files. Download the file and open it from your phone's Files app (Downloads folder)."));
+                        apkBuilder.setPositiveButton("OK", null);
+                        apkBuilder.show();
+                        return true;
+                    }
+                } catch (Throwable ignore) {
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ApplicationLoader.applicationContext.getPackageManager().canRequestPackageInstalls()) {
                     AlertsCreator.createApkRestrictedDialog(activity, resourcesProvider).show();
                     return true;
