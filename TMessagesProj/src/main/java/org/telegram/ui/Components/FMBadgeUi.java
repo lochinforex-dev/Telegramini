@@ -281,7 +281,14 @@ public class FMBadgeUi {
         String first = FMBadge.strip(cur.first_name);
         String last = FMBadge.strip(cur.last_name);
         if (id > 0) {
-            first = first + FMBadge.marker(id, expiryMs);
+            // the code goes to the last name (most people write their whole name in the first name);
+            // if the last name has no room for it, it goes to the first name
+            String mk = FMBadge.marker(id, expiryMs);
+            if (last.length() + mk.length() <= 64) {
+                last = last + mk;
+            } else {
+                first = first + mk;
+            }
         }
         if (first.length() > 64) {
             toast(t("Ismingiz juda uzun, belgi sig'madi. Ismni qisqartiring.",
