@@ -48,6 +48,8 @@ public class TaqvimHome extends FrameLayout {
     public static final int PAGE_TAKLIF = 7;
     /** Opens the "Kontakt o'zgarishlari" screen (a separate page, not a tab page). */
     public static final int PAGE_CHANGES = 8;
+    /** Opens the "O'yinlar" screen (shashka and chess against the phone). */
+    public static final int PAGE_GAMES = 9;
 
     private final int textColor;
     private final int accent;
@@ -234,7 +236,9 @@ public class TaqvimHome extends FrameLayout {
         row3.addView(tile(ctx, 7, t("O'zgarishlar", "Изменения", "Changes"),
                 unseen > 0 ? unseen + t(" ta yangi", " новых", " new") : t("Kontaktlar", "Контакты", "Contacts"), -1,
                 0xFF0F9DA8, 0xFF0F9DA8, PAGE_CHANGES), tileLp(1));
-        row3.addView(new android.view.View(ctx), tileLp(2));
+        row3.addView(tile(ctx, 8, t("O'yinlar", "Игры", "Games"),
+                t("Shashka, shaxmat", "Шашки, шахматы", "Checkers, chess"), -1,
+                0xFF6B46C1, 0xFF6B46C1, PAGE_GAMES), tileLp(2));
         addRow(row3);
 
         // ad card (hidden when there are no ads)
@@ -594,6 +598,12 @@ public class TaqvimHome extends FrameLayout {
                     c.drawLine(12f * u, 7.5f * u, 12f * u, 21f * u, stroke);
                     c.drawCircle(9.2f * u, 5f * u, 2.4f * u, stroke);
                     c.drawCircle(14.8f * u, 5f * u, 2.4f * u, stroke);
+                    break;
+                case 8: // game board
+                    rect.set(3.5f * u, 3.5f * u, 20.5f * u, 20.5f * u);
+                    c.drawRoundRect(rect, 3f * u, 3f * u, stroke);
+                    c.drawRect(3.5f * u, 12f * u, 12f * u, 20.5f * u, fill);
+                    c.drawRect(12f * u, 3.5f * u, 20.5f * u, 12f * u, fill);
                     break;
                 default: // calculator
                     rect.set(5f * u, 3f * u, 19f * u, 21f * u);

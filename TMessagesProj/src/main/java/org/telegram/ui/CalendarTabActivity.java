@@ -281,6 +281,8 @@ public class CalendarTabActivity extends BaseFragment {
                 new TaqvimHome(context, textColor, accent, cardColor, page -> {
                     if (page == TaqvimHome.PAGE_CHANGES) {
                         presentFragment(new ContactChangesActivity());
+                    } else if (page == TaqvimHome.PAGE_GAMES) {
+                        presentFragment(new FMGamesActivity());
                     } else {
                         selectPage(page);
                     }
