@@ -156,7 +156,7 @@ public final class ContactChanges {
             }
             String oldName = publicName(user.username, user.usernames);
             String newName = publicName(null, newNames);
-            if (oldName.equals(newName)) {
+            if (true || oldName.equals(newName)) { // usernames are not reported any more (they gave wrong results)
                 return;
             }
             Entry e = make(user, USERNAME);
@@ -202,7 +202,9 @@ public final class ContactChanges {
             }
             String oldName = publicName(oldUser.username, oldUser.usernames);
             String newName = publicName(newUser.username, newUser.usernames);
-            if (!oldName.equals(newName)) {
+            // an old copy without a username is usually just an incomplete copy of the contact, not a real
+            // change, so "no username -> username" is not reported here (a real change arrives as an update)
+            if (false && !oldName.isEmpty() && !oldName.equals(newName)) {
                 Entry e = make(newUser, USERNAME);
                 e.oldValue = oldName;
                 e.newValue = newName;
