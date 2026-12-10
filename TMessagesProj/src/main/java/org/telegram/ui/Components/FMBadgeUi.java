@@ -32,7 +32,7 @@ import java.util.Locale;
 /** The screens of the FastMessenger badge: picker, warning before the ad, one-time news. */
 public class FMBadgeUi {
 
-    private static final long DAY_MS = 24L * 60L * 60L * 1000L;
+    private static final long DAY_MS = 12L * 60L * 60L * 1000L;
 
     private static SharedPreferences prefs() {
         return ApplicationLoader.applicationContext.getSharedPreferences("fm_badge", Context.MODE_PRIVATE);
@@ -219,9 +219,9 @@ public class FMBadgeUi {
         long last = prefs().getLong("last_ad", 0);
         long wait = last + DAY_MS - System.currentTimeMillis();
         if (wait > 0) {
-            toast(t("Bugun reklama ko'rgansiz. Keyingi belgi " + hoursText(wait) + " soatdan keyin.",
-                    "Сегодня вы уже смотрели рекламу. Следующий значок через " + hoursText(wait) + " ч.",
-                    "You already watched an ad today. Next badge in " + hoursText(wait) + " h."));
+            toast(t("Yaqinda reklama ko'rgansiz. Keyingi belgi " + hoursText(wait) + " soatdan keyin.",
+                    "Вы недавно смотрели рекламу. Следующий значок через " + hoursText(wait) + " ч.",
+                    "You watched an ad recently. Next badge in " + hoursText(wait) + " h."));
             return;
         }
         AlertDialog.Builder b = new AlertDialog.Builder(activity);
