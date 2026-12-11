@@ -2756,6 +2756,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     @Override
     public boolean onFragmentCreate() {
         super.onFragmentCreate();
+        FMGameNet.start();
 
         if (arguments != null) {
             onlySelect = arguments.getBoolean("onlySelect", false);
