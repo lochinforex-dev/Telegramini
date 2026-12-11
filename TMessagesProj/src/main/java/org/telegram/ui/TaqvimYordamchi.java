@@ -257,7 +257,7 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
         }
         switch (requestCode) {
             case REQ_IMAGES:
-                imagesToPdf(uris);
+                openImageEditor(uris);
                 break;
             case REQ_PDF_TO_IMAGES:
                 pdfToImages(uris.get(0));
@@ -996,6 +996,74 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
                 files.add(out);
                 sayResult(ready() + out.getName() + "\n" + pages + pagesWord() + sizeText(out.length())
                         + (uris.size() > MAX_IMAGES ? "\n" + tr("(Faqat birinchi " + MAX_IMAGES + " ta rasm olindi)", "(\u0412\u0437\u044f\u0442\u043e \u0442\u043e\u043b\u044c\u043a\u043e \u043f\u0435\u0440\u0432\u044b\u0435 " + MAX_IMAGES + " \u0444\u043e\u0442\u043e)", "(Only the first " + MAX_IMAGES + " images were used)") : ""),
+                        files, MIME_PDF);
+            } catch (Throwable e) {
+                say(tr("PDF yaratilmadi. Rasmlar kamroq yoki kichikroq bo'lsa urinib ko'ring.", "PDF \u043d\u0435 \u0441\u043e\u0437\u0434\u0430\u043d. \u041f\u043e\u043f\u0440\u043e\u0431\u0443\u0439\u0442\u0435 \u043c\u0435\u043d\u044c\u0448\u0435 \u0438\u043b\u0438 \u043c\u0435\u043d\u044c\u0448\u0438\u0435 \u043f\u043e \u0440\u0430\u0437\u043c\u0435\u0440\u0443 \u0444\u043e\u0442\u043e.", "PDF was not created. Try fewer or smaller images."));
+            } finally {
+                doc.close();
+            }
+        }).start();
+    }
+
+    private void openImageEditor(final ArrayList<Uri> uris) {
+        if (busy) {
+            return;
+        }
+        ArrayList<Uri> use = uris;
+        if (use.size() > MAX_IMAGES) {
+            use = new ArrayList<>(use.subList(0, MAX_IMAGES));
+        }
+        fragment.presentFragment(new ImagePdfEditor(use, specs -> imagesToPdfEdited(specs)));
+    }
+
+    private void imagesToPdfEdited(final ArrayList<ImagePdfEditor.Spec> specs) {
+        if (busy) {
+            return;
+        }
+        busy = true;
+        showStatus(tr("Rasmlar PDF qilinmoqda, kuting...", "\u0424\u043e\u0442\u043e \u043f\u0440\u0435\u0432\u0440\u0430\u0449\u0430\u044e\u0442\u0441\u044f \u0432 PDF, \u043f\u043e\u0434\u043e\u0436\u0434\u0438\u0442\u0435...", "Converting images to PDF, please wait..."));
+        final String base = specs.size() == 1 ? baseName(specs.get(0).uri) : tr("rasmlar_", "\u0444\u043e\u0442\u043e_", "images_") + stamp();
+        new Thread(() -> {
+            PdfDocument doc = new PdfDocument();
+            try {
+                int pages = 0;
+                Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+                for (ImagePdfEditor.Spec spec : specs) {
+                    if (pages >= MAX_IMAGES) {
+                        break;
+                    }
+                    Bitmap bmp = ImagePdfEditor.render(getContext(), spec, 2000);
+                    if (bmp == null) {
+                        continue;
+                    }
+                    boolean landscape = bmp.getWidth() > bmp.getHeight();
+                    int pw = landscape ? 842 : 595;
+                    int ph = landscape ? 595 : 842;
+                    PdfDocument.Page page = doc.startPage(new PdfDocument.PageInfo.Builder(pw, ph, pages + 1).create());
+                    Canvas c = page.getCanvas();
+                    c.drawColor(Color.WHITE);
+                    float margin = 14f;
+                    float s = Math.min((pw - 2 * margin) / bmp.getWidth(), (ph - 2 * margin) / bmp.getHeight());
+                    float dw = bmp.getWidth() * s;
+                    float dh = bmp.getHeight() * s;
+                    RectF dst = new RectF((pw - dw) / 2f, (ph - dh) / 2f, (pw + dw) / 2f, (ph + dh) / 2f);
+                    c.drawBitmap(bmp, null, dst, paint);
+                    doc.finishPage(page);
+                    bmp.recycle();
+                    pages++;
+                }
+                if (pages == 0) {
+                    say(tr("Rasmlarni o'qib bo'lmadi.", "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u0440\u043e\u0447\u0438\u0442\u0430\u0442\u044c \u0444\u043e\u0442\u043e.", "Could not read the images."));
+                    return;
+                }
+                File out = new File(newResultDir(), base + ".pdf");
+                try (FileOutputStream fo = new FileOutputStream(out)) {
+                    doc.writeTo(fo);
+                }
+                ArrayList<File> files = new ArrayList<>();
+                files.add(out);
+                sayResult(ready() + out.getName() + "\n" + pages + pagesWord() + sizeText(out.length())
+                        + (specs.size() > MAX_IMAGES ? "\n" + tr("(Faqat birinchi " + MAX_IMAGES + " ta rasm olindi)", "(\u0412\u0437\u044f\u0442\u043e \u0442\u043e\u043b\u044c\u043a\u043e \u043f\u0435\u0440\u0432\u044b\u0435 " + MAX_IMAGES + " \u0444\u043e\u0442\u043e)", "(Only the first " + MAX_IMAGES + " images were used)") : ""),
                         files, MIME_PDF);
             } catch (Throwable e) {
                 say(tr("PDF yaratilmadi. Rasmlar kamroq yoki kichikroq bo'lsa urinib ko'ring.", "PDF \u043d\u0435 \u0441\u043e\u0437\u0434\u0430\u043d. \u041f\u043e\u043f\u0440\u043e\u0431\u0443\u0439\u0442\u0435 \u043c\u0435\u043d\u044c\u0448\u0435 \u0438\u043b\u0438 \u043c\u0435\u043d\u044c\u0448\u0438\u0435 \u043f\u043e \u0440\u0430\u0437\u043c\u0435\u0440\u0443 \u0444\u043e\u0442\u043e.", "PDF was not created. Try fewer or smaller images."));
