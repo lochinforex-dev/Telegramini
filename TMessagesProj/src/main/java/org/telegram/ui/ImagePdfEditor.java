@@ -40,11 +40,13 @@ import java.util.ArrayList;
  */
 public class ImagePdfEditor extends BaseFragment {
 
-    /** What to do with one picture. Crop is in the turned picture, as fractions 0..1. */
+    /** What to do with one picture. The corners are in the turned picture. */
     public static class Spec {
         public Uri uri;
         public int rotation; // 0, 90, 180, 270 (clockwise, on top of the photo's own orientation)
-        public float l = 0f, t = 0f, r = 1f, b = 1f;
+        /** four corners of the cut, each alone: top-left, top-right, bottom-right, bottom-left (x, y as fractions 0..1) */
+        public float[] q = {0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f};
+        public boolean auto;
         public int filter = ImgFilters.DOCUMENT;
     }
 
@@ -156,8 +158,9 @@ public class ImagePdfEditor extends BaseFragment {
         tools.setGravity(Gravity.CENTER);
         tools.setPadding(dp(10), dp(4), dp(10), dp(4));
         tools.addView(tool(context, "‹", v -> go(-1)), toolLp());
-        tools.addView(tool(context, "↺ " + tr("Chapga", "Влево", "Left"), v -> turn(-90)), toolLp());
-        tools.addView(tool(context, "↻ " + tr("O'ngga", "Вправо", "Right"), v -> turn(90)), toolLp());
+        tools.addView(tool(context, "▣ " + tr("Avto", "Авто", "Auto"), v -> autoCrop()), toolLp());
+        tools.addView(tool(context, "↺", v -> turn(-90)), toolLp());
+        tools.addView(tool(context, "↻", v -> turn(90)), toolLp());
         tools.addView(tool(context, "›", v -> go(1)), toolLp());
         root.addView(tools, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -272,11 +275,56 @@ public class ImagePdfEditor extends BaseFragment {
     private void turn(int deg) {
         Spec s = specs.get(index);
         s.rotation = ((s.rotation + deg) % 360 + 360) % 360;
-        s.l = 0;
-        s.t = 0;
-        s.r = 1;
-        s.b = 1; // the old crop does not fit the turned picture
+        s.q = new float[]{0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f}; // the old corners do not fit the turned picture
+        s.auto = false;
         editor.setPage(shown, s);
+    }
+
+    /** Finds the sheet in the picture and puts the four corners on it. A second tap puts them back to the edges. */
+    private void autoCrop() {
+        final Bitmap src = base[index];
+        if (src == null || specs.isEmpty()) {
+            return;
+        }
+        final Spec spec = specs.get(index);
+        if (spec.auto) {
+            spec.auto = false;
+            spec.q = new float[]{0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f};
+            editor.setPage(shown, spec);
+            return;
+        }
+        final int rot = spec.rotation;
+        final int my = token;
+        new Thread(() -> {
+            float[] q = null;
+            try {
+                float sc = Math.min(1f, 300f / Math.max(src.getWidth(), src.getHeight()));
+                Matrix m = new Matrix();
+                m.postRotate(rot);
+                m.postScale(sc, sc);
+                Bitmap small = Bitmap.createBitmap(src, 0, 0, src.getWidth(), src.getHeight(), m, true);
+                int w = small.getWidth(), h = small.getHeight();
+                int[] px = new int[w * h];
+                small.getPixels(px, 0, w, 0, 0, w, h);
+                q = DocQuad.find(px, w, h);
+            } catch (Throwable ignored) {
+            }
+            final float[] found = q;
+            AndroidUtilities.runOnUIThread(() -> {
+                if (my != token || specs.isEmpty() || specs.get(Math.min(index, specs.size() - 1)) != spec) {
+                    return;
+                }
+                if (found == null) {
+                    android.widget.Toast.makeText(parentContext(), tr("Hujjat chegarasi topilmadi. Burchaklarni o'zingiz suring.",
+                            "Границы документа не найдены. Сдвиньте углы вручную.", "Could not find the document edges. Drag the corners yourself."),
+                            android.widget.Toast.LENGTH_LONG).show();
+                    return;
+                }
+                spec.q = found;
+                spec.auto = true;
+                editor.setPage(shown, spec);
+            });
+        }).start();
     }
 
     private void deleteCurrent() {
@@ -436,15 +484,35 @@ public class ImagePdfEditor extends BaseFragment {
                 bmp = r;
             }
             int w = bmp.getWidth(), h = bmp.getHeight();
-            int x = Math.max(0, Math.min(w - 1, Math.round(spec.l * w)));
-            int y = Math.max(0, Math.min(h - 1, Math.round(spec.t * h)));
-            int x2 = Math.max(x + 1, Math.min(w, Math.round(spec.r * w)));
-            int y2 = Math.max(y + 1, Math.min(h, Math.round(spec.b * h)));
-            if (x != 0 || y != 0 || x2 != w || y2 != h) {
-                Bitmap c = Bitmap.createBitmap(bmp, x, y, x2 - x, y2 - y);
-                if (c != bmp) {
-                    bmp.recycle();
+            float[] q = spec.q;
+            boolean full = q[0] == 0f && q[1] == 0f && q[2] == 1f && q[3] == 0f && q[4] == 1f && q[5] == 1f && q[6] == 0f && q[7] == 1f;
+            if (!full) {
+                float[] src = new float[8];
+                for (int i = 0; i < 4; i++) {
+                    src[i * 2] = q[i * 2] * w;
+                    src[i * 2 + 1] = q[i * 2 + 1] * h;
                 }
+                float top = (float) Math.hypot(src[2] - src[0], src[3] - src[1]);
+                float bottom = (float) Math.hypot(src[4] - src[6], src[5] - src[7]);
+                float left = (float) Math.hypot(src[6] - src[0], src[7] - src[1]);
+                float right = (float) Math.hypot(src[4] - src[2], src[5] - src[3]);
+                int ow = Math.max(8, Math.round(Math.max(top, bottom)));
+                int oh = Math.max(8, Math.round(Math.max(left, right)));
+                float k = Math.min(1f, maxSide / (float) Math.max(ow, oh));
+                ow = Math.max(8, Math.round(ow * k));
+                oh = Math.max(8, Math.round(oh * k));
+                // the straight sheet: the four marked corners are stretched onto a plain rectangle
+                float[] dst = {0, 0, ow, 0, ow, oh, 0, oh};
+                Matrix m = new Matrix();
+                if (!m.setPolyToPoly(src, 0, dst, 0, 4)) {
+                    return bmp;
+                }
+                Bitmap c = Bitmap.createBitmap(ow, oh, Bitmap.Config.ARGB_8888);
+                Canvas cv = new Canvas(c);
+                cv.drawColor(0xFFFFFFFF);
+                Paint pt = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+                cv.drawBitmap(bmp, m, pt);
+                bmp.recycle();
                 bmp = c;
             }
             if (spec.filter != ImgFilters.ORIGINAL) {
@@ -467,7 +535,7 @@ public class ImagePdfEditor extends BaseFragment {
 
         private Bitmap bmp;
         private int rotation;
-        private float cl = 0, ct = 0, cr = 1, cb = 1;
+        private final float[] q = {0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f};
 
         private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
         private final Paint dim = new Paint();
@@ -492,18 +560,12 @@ public class ImagePdfEditor extends BaseFragment {
         void setPage(Bitmap b, Spec s) {
             bmp = b;
             rotation = s.rotation;
-            cl = s.l;
-            ct = s.t;
-            cr = s.r;
-            cb = s.b;
+            System.arraycopy(s.q, 0, q, 0, 8);
             invalidate();
         }
 
         void writeCrop(Spec s) {
-            s.l = cl;
-            s.t = ct;
-            s.r = cr;
-            s.b = cb;
+            s.q = q.clone();
         }
 
         private void layoutImage() {
@@ -519,9 +581,12 @@ public class ImagePdfEditor extends BaseFragment {
             img.set((getWidth() - w) / 2f, (getHeight() - h) / 2f, (getWidth() + w) / 2f, (getHeight() + h) / 2f);
         }
 
-        private RectF cropRect() {
-            return new RectF(img.left + cl * img.width(), img.top + ct * img.height(),
-                    img.left + cr * img.width(), img.top + cb * img.height());
+        private float px(int i) {
+            return img.left + q[i * 2] * img.width();
+        }
+
+        private float py(int i) {
+            return img.top + q[i * 2 + 1] * img.height();
         }
 
         @Override
@@ -541,17 +606,23 @@ public class ImagePdfEditor extends BaseFragment {
             canvas.drawBitmap(bmp, 0, 0, paint);
             canvas.restore();
 
-            RectF c = cropRect();
+            Path quad = new Path();
+            quad.moveTo(px(0), py(0));
+            quad.lineTo(px(1), py(1));
+            quad.lineTo(px(2), py(2));
+            quad.lineTo(px(3), py(3));
+            quad.close();
             outside.reset();
+            outside.setFillType(Path.FillType.EVEN_ODD);
             outside.addRect(img, Path.Direction.CW);
-            outside.addRect(c, Path.Direction.CCW);
+            outside.addPath(quad);
             canvas.drawPath(outside, dim);
-            canvas.drawRect(c, line);
-            float r = dp(9);
-            canvas.drawCircle(c.left, c.top, r, handle);
-            canvas.drawCircle(c.right, c.top, r, handle);
-            canvas.drawCircle(c.left, c.bottom, r, handle);
-            canvas.drawCircle(c.right, c.bottom, r, handle);
+            canvas.drawPath(quad, line);
+            float r = dp(10);
+            for (int i = 0; i < 4; i++) {
+                canvas.drawCircle(px(i), py(i), r, handle);
+                canvas.drawCircle(px(i), py(i), r, line);
+            }
         }
 
         @Override
@@ -562,20 +633,28 @@ public class ImagePdfEditor extends BaseFragment {
             float x = e.getX(), y = e.getY();
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN: {
-                    RectF c = cropRect();
-                    float slop = dp(30);
+                    float slop = dp(34);
                     drag = -1;
-                    float[][] corners = {{c.left, c.top}, {c.right, c.top}, {c.left, c.bottom}, {c.right, c.bottom}};
                     float best = slop;
                     for (int i = 0; i < 4; i++) {
-                        float d = (float) Math.hypot(x - corners[i][0], y - corners[i][1]);
+                        float d = (float) Math.hypot(x - px(i), y - py(i));
                         if (d < best) {
                             best = d;
                             drag = i;
                         }
                     }
-                    if (drag == -1 && c.contains(x, y)) {
-                        drag = 4;
+                    if (drag == -1) {
+                        Path p = new Path();
+                        p.moveTo(px(0), py(0));
+                        p.lineTo(px(1), py(1));
+                        p.lineTo(px(2), py(2));
+                        p.lineTo(px(3), py(3));
+                        p.close();
+                        RectF bounds = new RectF();
+                        p.computeBounds(bounds, true);
+                        if (bounds.contains(x, y)) {
+                            drag = 4;
+                        }
                     }
                     lastX = x;
                     lastY = y;
@@ -589,28 +668,31 @@ public class ImagePdfEditor extends BaseFragment {
                     float dx = (x - lastX) / img.width(), dy = (y - lastY) / img.height();
                     lastX = x;
                     lastY = y;
-                    float min = 0.08f;
+                    float[] n = q.clone();
                     if (drag == 4) {
-                        float w = cr - cl, h = cb - ct;
-                        float nl = Math.max(0, Math.min(1 - w, cl + dx));
-                        float nt = Math.max(0, Math.min(1 - h, ct + dy));
-                        cl = nl;
-                        ct = nt;
-                        cr = nl + w;
-                        cb = nt + h;
+                        // the whole frame moves, but stays inside the picture
+                        float minX = 1, maxX = 0, minY = 1, maxY = 0;
+                        for (int i = 0; i < 4; i++) {
+                            minX = Math.min(minX, q[i * 2]);
+                            maxX = Math.max(maxX, q[i * 2]);
+                            minY = Math.min(minY, q[i * 2 + 1]);
+                            maxY = Math.max(maxY, q[i * 2 + 1]);
+                        }
+                        dx = Math.max(-minX, Math.min(1 - maxX, dx));
+                        dy = Math.max(-minY, Math.min(1 - maxY, dy));
+                        for (int i = 0; i < 4; i++) {
+                            n[i * 2] += dx;
+                            n[i * 2 + 1] += dy;
+                        }
                     } else {
-                        if (drag == 0 || drag == 2) {
-                            cl = Math.max(0, Math.min(cr - min, cl + dx));
-                        } else {
-                            cr = Math.min(1, Math.max(cl + min, cr + dx));
-                        }
-                        if (drag == 0 || drag == 1) {
-                            ct = Math.max(0, Math.min(cb - min, ct + dy));
-                        } else {
-                            cb = Math.min(1, Math.max(ct + min, cb + dy));
-                        }
+                        // only this one corner moves
+                        n[drag * 2] = Math.max(0, Math.min(1, q[drag * 2] + dx));
+                        n[drag * 2 + 1] = Math.max(0, Math.min(1, q[drag * 2 + 1] + dy));
                     }
-                    invalidate();
+                    if (DocQuad.sane(n)) { // no crossed or squashed frames
+                        System.arraycopy(n, 0, q, 0, 8);
+                        invalidate();
+                    }
                     return true;
                 }
                 default:
