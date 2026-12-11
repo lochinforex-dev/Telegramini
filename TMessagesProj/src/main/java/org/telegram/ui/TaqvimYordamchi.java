@@ -79,6 +79,8 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
     private static final int REQ_PDF_TO_WORD = 7735;
     private static final int REQ_WORD_TO_EXCEL = 7736;
     private static final int REQ_EXCEL_TO_WORD = 7737;
+    private static final int REQ_CAMERA = 7740;
+    private static final int REQ_CAMERA_PERMISSION = 7741;
 
     private static final int MAX_IMAGES = 60;
     private static final int MAX_PDF_PAGES = 40;
@@ -108,6 +110,8 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
     private LinearLayout panelView;
 
     private int pendingRequest = 0;
+    private File cameraFile;
+    private final ArrayList<Uri> cameraShots = new ArrayList<>();
     private volatile boolean busy = false;
     private View statusRow;
 
@@ -218,16 +222,28 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.onActivityResultReceived);
+        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.onRequestPermissionResultReceived);
     }
 
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.onActivityResultReceived);
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.onRequestPermissionResultReceived);
     }
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
+        if (id == NotificationCenter.onRequestPermissionResultReceived && args != null && args.length >= 3
+                && args[0] instanceof Integer && (Integer) args[0] == REQ_CAMERA_PERMISSION) {
+            int[] granted = args[2] instanceof int[] ? (int[]) args[2] : null;
+            if (granted != null && granted.length > 0 && granted[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                launchCamera();
+            } else {
+                addMessage(tr("Kameradan foydalanish uchun ruxsat kerak.", "\u041d\u0443\u0436\u043d\u043e \u0440\u0430\u0437\u0440\u0435\u0448\u0435\u043d\u0438\u0435 \u043d\u0430 \u043a\u0430\u043c\u0435\u0440\u0443.", "Camera permission is needed."), false, null, null);
+            }
+            return;
+        }
         if (id != NotificationCenter.onActivityResultReceived || args == null || args.length < 3) {
             return;
         }
@@ -238,6 +254,10 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
             return;
         }
         pendingRequest = 0;
+        if (requestCode == REQ_CAMERA) {
+            onCameraResult(resultCode == Activity.RESULT_OK);
+            return;
+        }
         if (resultCode != Activity.RESULT_OK || data == null) {
             return;
         }
@@ -320,7 +340,13 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
         bg.setStroke(dp(1), accent);
         bg.setColor(Color.TRANSPARENT);
         b.setBackground(bg);
-        b.setOnClickListener(v -> startPick(request));
+        b.setOnClickListener(v -> {
+            if (request == REQ_IMAGES) {
+                showImageSource();
+            } else {
+                startPick(request);
+            }
+        });
         return b;
     }
 
@@ -1003,6 +1029,84 @@ public class TaqvimYordamchi extends FrameLayout implements NotificationCenter.N
                 doc.close();
             }
         }).start();
+    }
+
+    /* ---------------- camera for "Image -> PDF" ---------------- */
+
+    private void showImageSource() {
+        if (busy || fragment.getParentActivity() == null) {
+            return;
+        }
+        cameraShots.clear();
+        org.telegram.ui.ActionBar.AlertDialog.Builder b = new org.telegram.ui.ActionBar.AlertDialog.Builder(fragment.getParentActivity());
+        b.setTitle(tr("Rasm \u2192 PDF", "\u0424\u043e\u0442\u043e \u2192 PDF", "Image \u2192 PDF"));
+        b.setItems(new CharSequence[]{
+                tr("Galereyadan tanlash", "\u0412\u044b\u0431\u0440\u0430\u0442\u044c \u0438\u0437 \u0433\u0430\u043b\u0435\u0440\u0435\u0438", "Choose from gallery"),
+                tr("Kamera bilan olish", "\u0421\u0434\u0435\u043b\u0430\u0442\u044c \u0444\u043e\u0442\u043e", "Take photos")
+        }, (d, which) -> {
+            if (which == 0) {
+                startPick(REQ_IMAGES);
+            } else {
+                startCamera();
+            }
+        });
+        fragment.showDialog(b.create());
+    }
+
+    private void startCamera() {
+        Activity activity = fragment.getParentActivity();
+        if (activity == null) {
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 23 && activity.checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            activity.requestPermissions(new String[]{android.Manifest.permission.CAMERA}, REQ_CAMERA_PERMISSION);
+            return;
+        }
+        launchCamera();
+    }
+
+    private void launchCamera() {
+        Activity activity = fragment.getParentActivity();
+        if (activity == null) {
+            return;
+        }
+        try {
+            cameraFile = new File(baseDir(), "cam_" + System.currentTimeMillis() + ".jpg");
+            Uri out = FileProvider.getUriForFile(getContext(), ApplicationLoader.getApplicationId() + ".provider", cameraFile);
+            Intent intent = new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
+            intent.putExtra(android.provider.MediaStore.EXTRA_OUTPUT, out);
+            intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            pendingRequest = REQ_CAMERA;
+            activity.startActivityForResult(intent, REQ_CAMERA);
+        } catch (Throwable e) {
+            pendingRequest = 0;
+            addMessage(tr("Kamerani ochib bo'lmadi.", "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043e\u0442\u043a\u0440\u044b\u0442\u044c \u043a\u0430\u043c\u0435\u0440\u0443.", "Could not open the camera."), false, null, null);
+        }
+    }
+
+    private void onCameraResult(boolean ok) {
+        File f = cameraFile;
+        cameraFile = null;
+        if (ok && f != null && f.exists() && f.length() > 0) {
+            cameraShots.add(FileProvider.getUriForFile(getContext(), ApplicationLoader.getApplicationId() + ".provider", f));
+        } else if (f != null) {
+            f.delete();
+        }
+        if (cameraShots.isEmpty() || fragment.getParentActivity() == null) {
+            return;
+        }
+        final int n = cameraShots.size();
+        org.telegram.ui.ActionBar.AlertDialog.Builder b = new org.telegram.ui.ActionBar.AlertDialog.Builder(fragment.getParentActivity());
+        b.setTitle(tr(n + " ta rasm olindi", n + " \u0444\u043e\u0442\u043e \u0441\u0434\u0435\u043b\u0430\u043d\u043e", n + " photo(s) taken"));
+        b.setMessage(tr("Yana rasm olasizmi yoki tahrirlashga o'tamizmi?", "\u0415\u0449\u0451 \u0444\u043e\u0442\u043e \u0438\u043b\u0438 \u043f\u0435\u0440\u0435\u0439\u0442\u0438 \u043a \u0440\u0435\u0434\u0430\u043a\u0442\u0438\u0440\u043e\u0432\u0430\u043d\u0438\u044e?", "Take another one or go to editing?"));
+        b.setPositiveButton(tr("Tayyor", "\u0413\u043e\u0442\u043e\u0432\u043e", "Done"), (d, w) -> {
+            ArrayList<Uri> list = new ArrayList<>(cameraShots);
+            cameraShots.clear();
+            openImageEditor(list);
+        });
+        b.setNegativeButton(tr("Yana rasm", "\u0415\u0449\u0451 \u0444\u043e\u0442\u043e", "Another"), (d, w) -> startCamera());
+        b.setNeutralButton(tr("Bekor qilish", "\u041e\u0442\u043c\u0435\u043d\u0430", "Cancel"), (d, w) -> cameraShots.clear());
+        fragment.showDialog(b.create());
     }
 
     private void openImageEditor(final ArrayList<Uri> uris) {
