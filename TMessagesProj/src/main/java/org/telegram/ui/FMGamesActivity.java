@@ -42,7 +42,9 @@ public class FMGamesActivity extends BaseFragment {
         c.setDelegate((user, param, activity) -> {
             FMGameNet.Game g = FMGameNet.invite(currentAccount, user, game);
             if (g == null) {
-                android.widget.Toast.makeText(getParentActivity(), tr("Bu odamga taklif yuborib bo'lmaydi", "Нельзя пригласить этого человека", "Can't invite this person"), android.widget.Toast.LENGTH_SHORT).show();
+                android.widget.Toast.makeText(getParentActivity(), FMGameNet.hasOpen()
+                        ? tr("Avval joriy o'yinni tugating yoki taklifni bekor qiling", "Сначала закончите текущую игру или отмените приглашение", "Finish the current game or cancel the invitation first")
+                        : tr("Bu odamga taklif yuborib bo'lmaydi", "Нельзя пригласить этого человека", "Can't invite this person"), android.widget.Toast.LENGTH_LONG).show();
                 return;
             }
             presentFragment(new FMGameActivity(g.id), true);
@@ -241,6 +243,12 @@ public class FMGamesActivity extends BaseFragment {
                     tr("Telegramdagi do'stga taklif", "Пригласить друга в Telegram", "Invite a Telegram friend")
             }, (d, which) -> {
                 if (which == 2) {
+                    if (FMGameNet.hasOpen()) {
+                        android.widget.Toast.makeText(getParentActivity(),
+                                tr("Avval joriy o'yinni tugating yoki taklifni bekor qiling", "Сначала закончите текущую игру или отмените приглашение", "Finish the current game or cancel the invitation first"),
+                                android.widget.Toast.LENGTH_LONG).show();
+                        return;
+                    }
                     pickFriend(game);
                 } else {
                     presentFragment(new FMGameActivity(game, level, which == 0 ? FMGameActivity.VS_COMPUTER : FMGameActivity.TWO_PLAYERS));

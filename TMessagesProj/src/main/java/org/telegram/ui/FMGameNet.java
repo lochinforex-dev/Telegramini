@@ -32,7 +32,7 @@ import java.util.Random;
  */
 public class FMGameNet implements NotificationCenter.NotificationCenterDelegate {
 
-    public static final int T_INVITE = 1, T_ACCEPT = 2, T_DECLINE = 3, T_MOVE = 4, T_RESIGN = 5;
+    public static final int T_INVITE = 1, T_ACCEPT = 2, T_DECLINE = 3, T_MOVE = 4, T_RESIGN = 5, T_CANCEL = 6;
     public static final int ST_WAITING = 0, ST_INVITED = 1, ST_ACTIVE = 2, ST_ENDED = 3;
 
     /** The prefix that marks the hidden code (it differs from the profile badge marker). */
@@ -105,6 +105,8 @@ public class FMGameNet implements NotificationCenter.NotificationCenterDelegate 
     private static final ArrayList<Game> games = new ArrayList<>();
     private static boolean loaded;
     private static Listener listener;
+    /** id of the game whose screen is open now (0 = none) */
+    public static int viewing;
     private static final Random rnd = new Random();
     private static final java.util.HashMap<Long, Long> lastInviteAt = new java.util.HashMap<>();
     private static final java.util.HashSet<Integer> shownInvites = new java.util.HashSet<>();
@@ -303,6 +305,16 @@ public class FMGameNet implements NotificationCenter.NotificationCenterDelegate 
             return null;
         }
         load();
+        if (hasOpen()) {
+            return null;
+        }
+        synchronized (FMGameNet.class) {
+            for (int i = games.size() - 1; i >= 0; i--) {
+                if (games.get(i).status == ST_ENDED) {
+                    games.remove(i);
+                }
+            }
+        }
         Game g = new Game();
         g.id = 1 + rnd.nextInt(0x7FFFFFFE);
         g.type = type;
@@ -324,6 +336,23 @@ public class FMGameNet implements NotificationCenter.NotificationCenterDelegate 
                 myName + " invited you to play. To play, download FastMessenger from Play Market.");
         send(account, user.id, encode(visible, head(T_INVITE, g)), false);
         return g;
+    }
+
+    /** true while I have a game that is waiting for an answer or is being played */
+    public static synchronized boolean hasOpen() {
+        load();
+        for (Game g : games) {
+            if (g.status == ST_WAITING || g.status == ST_ACTIVE) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** I take my invitation back before the friend answered */
+    public static void cancel(int account, Game g) {
+        send(account, g.opp, encode("\u265F", head(T_CANCEL, g)), true);
+        remove(g.id);
     }
 
     public static void accept(int account, Game g) {
@@ -438,10 +467,20 @@ public class FMGameNet implements NotificationCenter.NotificationCenterDelegate 
                 // my own control and move messages are not kept in my chat
                 if (args.length >= 3 && args[0] instanceof Integer && args[1] instanceof Integer && args[2] instanceof TLRPC.Message) {
                     TLRPC.Message m = (TLRPC.Message) args[2];
-                    if (m.out && m.message != null && m.message.contains(PREFIX) && m.dialog_id > 0) {
+                    long to = 0;
+                    if (args.length > 3 && args[3] instanceof Long) {
+                        to = (Long) args[3];
+                    }
+                    if (to <= 0 && m.dialog_id > 0) {
+                        to = m.dialog_id;
+                    }
+                    if (to <= 0 && m.peer_id != null) {
+                        to = m.peer_id.user_id;
+                    }
+                    if (m.out && m.message != null && m.message.contains(PREFIX) && to > 0) {
                         String p = decode(m.message);
                         if (p != null && p.length() > 0 && Character.digit(p.charAt(0), 16) != T_INVITE) {
-                            deleteLocal(account, m.dialog_id, (Integer) args[1]);
+                            deleteLocal(account, to, (Integer) args[1]);
                         }
                     }
                 }
@@ -494,6 +533,18 @@ public class FMGameNet implements NotificationCenter.NotificationCenterDelegate 
             return; // not a game of mine with this person
         }
         boolean changed = false;
+        if (kind == T_CANCEL && g.status == ST_INVITED && p.length() == 10) {
+            final String who = g.oppName;
+            remove(g.id);
+            deleteLocal(account, did, msgId);
+            AndroidUtilities.runOnUIThread(() -> {
+                toast(tr(who + " taklifni bekor qildi.", who + " отменил приглашение.", who + " cancelled the invitation."));
+                if (listener != null) {
+                    listener.onGameChanged(null);
+                }
+            });
+            return;
+        }
         if (kind == T_ACCEPT && g.status == ST_WAITING && p.length() == 10) {
             g.status = ST_ACTIVE;
             changed = true;
@@ -528,9 +579,13 @@ public class FMGameNet implements NotificationCenter.NotificationCenterDelegate 
         if (changed) {
             save();
             final Game gg = g;
+            final int what = kind;
             AndroidUtilities.runOnUIThread(() -> {
                 if (listener != null) {
                     listener.onGameChanged(gg);
+                }
+                if (viewing != gg.id) {
+                    tell(account, gg, what); // the game screen is not open: tell the person
                 }
             });
         }
@@ -542,6 +597,15 @@ public class FMGameNet implements NotificationCenter.NotificationCenterDelegate 
             return;
         }
         if (blockedInvites(did)) {
+            return;
+        }
+        if (hasOpen()) {
+            // one game at a time: the inviter is told "no" quietly
+            Game busy = new Game();
+            busy.id = gid;
+            busy.type = type;
+            busy.opp = did;
+            send(account, did, encode("\u265F", head(T_DECLINE, busy)), true);
             return;
         }
         long now = System.currentTimeMillis();
@@ -588,6 +652,19 @@ public class FMGameNet implements NotificationCenter.NotificationCenterDelegate 
             decline(account, g);
         });
         f.showDialog(b.create());
+    }
+
+    /** a short notice when something happens in a game while its screen is closed */
+    private static void tell(int account, Game g, int kind) {
+        String who = g.oppName.isEmpty() ? tr("Do'stingiz", "Друг", "Your friend") : g.oppName;
+        BaseFragment f = LaunchActivity.getLastFragment();
+        if (kind == T_RESIGN && f != null && f.getParentActivity() != null) {
+            AlertDialog.Builder b = new AlertDialog.Builder(f.getParentActivity());
+            b.setTitle(tr("Siz yutdingiz!", "Вы победили!", "You won!"));
+            b.setMessage(tr(who + " taslim bo'ldi.", who + " сдался.", who + " resigned."));
+            b.setPositiveButton(tr("Yopish", "Закрыть", "Close"), null);
+            f.showDialog(b.create());
+        }
     }
 
     private static void toast(String s) {

@@ -7052,6 +7052,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     public void onResume() {
         super.onResume();
         org.telegram.ui.Components.FMBadgeUi.maybeAnnounce(getParentActivity());
+        FMUpdate.check(getParentActivity());
         listViewTick();
         if (dialogStoriesCell != null) {
             dialogStoriesCell.onResume();

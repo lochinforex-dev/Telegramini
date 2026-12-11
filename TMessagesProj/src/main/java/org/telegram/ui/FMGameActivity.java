@@ -41,6 +41,7 @@ public class FMGameActivity extends BaseFragment {
     public static final int VS_COMPUTER = 0, TWO_PLAYERS = 1, ONLINE = 2;
 
     private FMGameNet.Game net;
+    private TextView actionBtn;
     private boolean flip;
 
     private final int game;
@@ -137,8 +138,8 @@ public class FMGameActivity extends BaseFragment {
         buttons.setGravity(Gravity.CENTER);
         buttons.setPadding(dp(12), dp(16), dp(12), dp(12));
         if (mode == ONLINE) {
-            buttons.addView(button(context, tr("Taslim bo'lish", "Сдаться", "Resign"), v -> confirmResign()),
-                    new LinearLayout.LayoutParams(0, dp(46), 1f));
+            actionBtn = button(context, tr("Taslim bo'lish", "Сдаться", "Resign"), v -> confirmResign());
+            buttons.addView(actionBtn, new LinearLayout.LayoutParams(0, dp(46), 1f));
         } else {
             buttons.addView(button(context, tr("Qaytarish", "Отменить ход", "Undo"), v -> undo()),
                     new LinearLayout.LayoutParams(0, dp(46), 1f));
@@ -152,7 +153,11 @@ public class FMGameActivity extends BaseFragment {
         fragmentView = root;
         if (mode == ONLINE) {
             loadOnline();
+            FMGameNet.viewing = net == null ? 0 : net.id;
             FMGameNet.setListener(g -> {
+                if (g == null) {
+                    return;
+                }
                 if (net != null && g.id == net.id) {
                     net = FMGameNet.find(g.id);
                     loadOnline();
@@ -257,6 +262,7 @@ public class FMGameActivity extends BaseFragment {
         token++;
         if (mode == ONLINE) {
             FMGameNet.setListener(null);
+            FMGameNet.viewing = 0;
         }
         super.onFragmentDestroy();
     }
@@ -372,10 +378,16 @@ public class FMGameActivity extends BaseFragment {
             return;
         }
         AlertDialog.Builder b = new AlertDialog.Builder(getParentActivity());
-        b.setTitle(tr("Taslim bo'lasizmi?", "Сдаться?", "Resign?"));
+        final boolean waiting = net.status == FMGameNet.ST_WAITING;
+        b.setTitle(waiting ? tr("Taklifni bekor qilasizmi?", "Отменить приглашение?", "Cancel the invitation?")
+                : tr("Taslim bo'lasizmi?", "Сдаться?", "Resign?"));
         b.setPositiveButton(tr("Ha", "Да", "Yes"), (d, w) -> {
-            FMGameNet.resign(currentAccount, net);
-            afterMove();
+            if (waiting) {
+                FMGameNet.cancel(currentAccount, net);
+            } else {
+                FMGameNet.resign(currentAccount, net);
+            }
+            finishFragment(); // the game leaves the list; a new one can be started
         });
         b.setNegativeButton(tr("Yo'q", "Нет", "No"), null);
         showDialog(b.create());
@@ -384,6 +396,11 @@ public class FMGameActivity extends BaseFragment {
     private void updateStatus() {
         if (status == null) {
             return;
+        }
+        if (actionBtn != null && net != null) {
+            boolean w = net.status == FMGameNet.ST_WAITING;
+            actionBtn.setText(w ? tr("Taklifni bekor qilish", "Отменить приглашение", "Cancel invitation")
+                    : tr("Taslim bo'lish", "Сдаться", "Resign"));
         }
         int r = result();
         if (r != 0) {
