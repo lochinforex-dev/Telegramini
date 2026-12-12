@@ -225,20 +225,28 @@ public class FMGameNet implements NotificationCenter.NotificationCenterDelegate 
         return s.substring(s.length() - n);
     }
 
-    /** payload: kind(1) game(1) id(8) then data; a 2 digit checksum goes at the end */
+    /**
+     * payload: kind(1) game(1) id(8) then data; a 2 digit checksum goes at the end.
+     * The hidden code is put right after the FIRST visible character, never at the end of the message:
+     * Telegram's server cuts invisible characters off the start and the end of a message.
+     */
     private static String encode(String visible, String payload) {
+        if (visible.length() < 2) {
+            visible = visible + "\u265F";
+        }
         String full = payload + hex(check(payload), 2);
-        StringBuilder sb = new StringBuilder(visible).append(PREFIX);
+        StringBuilder sb = new StringBuilder(visible.substring(0, 1)).append(PREFIX);
         for (int i = 0; i < full.length(); i++) {
             int d = Character.digit(full.charAt(i), 16);
             sb.append(DIGITS[(d >> 2) & 3]).append(DIGITS[d & 3]);
         }
+        sb.append(visible.substring(1));
         return sb.toString();
     }
 
     /** Returns the payload hex without the checksum, or null when anything is wrong. */
     static String decode(String text) {
-        if (text == null || text.length() > 400) {
+        if (text == null || text.length() > 600) {
             return null;
         }
         int at = text.indexOf(PREFIX);
@@ -246,17 +254,17 @@ public class FMGameNet implements NotificationCenter.NotificationCenterDelegate 
             return null;
         }
         int pos = at + PREFIX.length();
-        int n = text.length() - pos;
+        int end = pos;
+        while (end < text.length() && digitIndex(text.charAt(end)) >= 0) {
+            end++;
+        }
+        int n = end - pos;
         if (n <= 0 || n % 2 != 0 || n > MAX_HEX * 2 + 4) {
             return null;
         }
         StringBuilder sb = new StringBuilder();
-        for (int i = pos; i < text.length(); i += 2) {
-            int hi = digitIndex(text.charAt(i)), lo = digitIndex(text.charAt(i + 1));
-            if (hi < 0 || lo < 0) {
-                return null;
-            }
-            sb.append(Character.forDigit(hi * 4 + lo, 16));
+        for (int i = pos; i < end; i += 2) {
+            sb.append(Character.forDigit(digitIndex(text.charAt(i)) * 4 + digitIndex(text.charAt(i + 1)), 16));
         }
         String full = sb.toString();
         if (full.length() < 12) {
@@ -374,7 +382,7 @@ public class FMGameNet implements NotificationCenter.NotificationCenterDelegate 
         g.moves.add(new int[]{from, to, promo});
         save();
         String payload = head(T_MOVE, g) + hex(seq, 2) + hex(from, 2) + hex(to, 2) + hex(promo, 1);
-        send(account, g.opp, encode("♟", payload), true);
+        send(account, g.opp, encode("\u265F", payload), true);
     }
 
     public static void resign(int account, Game g) {

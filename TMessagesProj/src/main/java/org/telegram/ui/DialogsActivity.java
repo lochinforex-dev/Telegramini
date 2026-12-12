@@ -7193,6 +7193,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             }
         }
         showFiltersHint();
+        watchHiddenArchive();
         if (viewPages != null) {
             for (int a = 0; a < viewPages.length; a++) {
                 if (viewPages[a].dialogsType == 0 && viewPages[a].archivePullViewState == ARCHIVE_ITEM_STATE_HIDDEN && viewPages[a].layoutManager.findFirstVisibleItemPosition() == 0 && hasHiddenArchive()) {
@@ -8951,6 +8952,59 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         } else {
             floatingButton3.setImageResource(R.drawable.filled_fab_compose_32);
             floatingButton3.setContentDescription(LocaleController.getString(R.string.NewMessageTitle));
+        }
+    }
+
+    private final java.util.HashSet<Object> watchedAdapters = new java.util.HashSet<>();
+    private final Runnable rehideArchiveRunnable = this::rehideArchive;
+
+    /** When an ad row is added to the list later, the hidden archive row must not slide into view as an empty gap. */
+    private void watchHiddenArchive() {
+        if (viewPages == null) {
+            return;
+        }
+        for (int a = 0; a < viewPages.length; a++) {
+            if (viewPages[a] == null || viewPages[a].dialogsAdapter == null || !watchedAdapters.add(viewPages[a].dialogsAdapter)) {
+                continue;
+            }
+            viewPages[a].dialogsAdapter.registerAdapterDataObserver(new RecyclerView.AdapterDataObserver() {
+                private void changed() {
+                    AndroidUtilities.cancelRunOnUIThread(rehideArchiveRunnable);
+                    AndroidUtilities.runOnUIThread(rehideArchiveRunnable, 150);
+                }
+
+                @Override
+                public void onChanged() {
+                    changed();
+                }
+
+                @Override
+                public void onItemRangeInserted(int positionStart, int itemCount) {
+                    changed();
+                }
+
+                @Override
+                public void onItemRangeRemoved(int positionStart, int itemCount) {
+                    changed();
+                }
+            });
+        }
+    }
+
+    private void rehideArchive() {
+        if (viewPages == null) {
+            return;
+        }
+        for (int a = 0; a < viewPages.length; a++) {
+            ViewPage page = viewPages[a];
+            if (page == null || page.layoutManager == null || page.listView == null) {
+                continue;
+            }
+            if (page.dialogsType == DIALOGS_TYPE_DEFAULT && page.archivePullViewState == ARCHIVE_ITEM_STATE_HIDDEN
+                    && hasHiddenArchive() && page.listView.getScrollState() == RecyclerView.SCROLL_STATE_IDLE
+                    && page.layoutManager.findFirstVisibleItemPosition() == 0) {
+                page.layoutManager.scrollToPositionWithOffset(1, (int) scrollYOffset);
+            }
         }
     }
 
