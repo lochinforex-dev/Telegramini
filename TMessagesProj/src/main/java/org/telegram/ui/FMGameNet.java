@@ -110,6 +110,7 @@ public class FMGameNet implements NotificationCenter.NotificationCenterDelegate 
     private static final Random rnd = new Random();
     private static final java.util.HashMap<Long, Long> lastInviteAt = new java.util.HashMap<>();
     private static final java.util.HashSet<Integer> shownInvites = new java.util.HashSet<>();
+    private static final java.util.HashSet<Integer> toldCancelled = new java.util.HashSet<>();
 
     public static void setListener(Listener l) {
         listener = l;
@@ -351,7 +352,8 @@ public class FMGameNet implements NotificationCenter.NotificationCenterDelegate 
 
     /** I take my invitation back before the friend answered */
     public static void cancel(int account, Game g) {
-        send(account, g.opp, encode("\u265F", head(T_CANCEL, g)), true);
+        // Nothing is sent: a friend with ordinary Telegram would only see a stray piece in the chat.
+        // If the friend (with FastMessenger) answers this invitation later, he is told it was cancelled.
         remove(g.id);
     }
 
@@ -529,11 +531,22 @@ public class FMGameNet implements NotificationCenter.NotificationCenterDelegate 
             return;
         }
         Game g = find(gid);
+        if (g == null && (kind == T_ACCEPT || kind == T_MOVE) && !toldCancelled.contains(gid)) {
+            // an answer to an invitation I took back: only a FastMessenger user can send this, so tell him
+            toldCancelled.add(gid);
+            Game gone = new Game();
+            gone.id = gid;
+            gone.type = type;
+            gone.opp = did;
+            send(account, did, encode("\u265F", head(T_CANCEL, gone)), true);
+            deleteLocal(account, did, msgId);
+            return;
+        }
         if (g == null || g.opp != did || g.type != type) {
             return; // not a game of mine with this person
         }
         boolean changed = false;
-        if (kind == T_CANCEL && g.status == ST_INVITED && p.length() == 10) {
+        if (kind == T_CANCEL && (g.status == ST_INVITED || (g.status == ST_ACTIVE && g.moves.isEmpty())) && p.length() == 10) {
             final String who = g.oppName;
             remove(g.id);
             deleteLocal(account, did, msgId);
@@ -599,6 +612,9 @@ public class FMGameNet implements NotificationCenter.NotificationCenterDelegate 
         if (blockedInvites(did)) {
             return;
         }
+        if (org.telegram.messenger.PrivateChatController.getInstance().isLocked(did)) {
+            return; // a person from "Maxfiy chatlar" must not pop up on the screen
+        }
         if (hasOpen()) {
             // one game at a time: the inviter is told "no" quietly
             Game busy = new Game();
@@ -658,6 +674,9 @@ public class FMGameNet implements NotificationCenter.NotificationCenterDelegate 
     private static void tell(int account, Game g, int kind) {
         String who = g.oppName.isEmpty() ? tr("Do'stingiz", "Друг", "Your friend") : g.oppName;
         BaseFragment f = LaunchActivity.getLastFragment();
+        if (org.telegram.messenger.PrivateChatController.getInstance().isLocked(g.opp)) {
+            return;
+        }
         if (kind == T_RESIGN && f != null && f.getParentActivity() != null) {
             AlertDialog.Builder b = new AlertDialog.Builder(f.getParentActivity());
             b.setTitle(tr("Siz yutdingiz!", "Вы победили!", "You won!"));

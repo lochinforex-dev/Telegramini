@@ -680,6 +680,7 @@ public class FMGameActivity extends BaseFragment {
             float cell = (W - 2 * f) / 8f;
             // wooden frame
             p.setStyle(Paint.Style.FILL);
+            p.setColor(0xFF000000); // a see-through color left from before would also fade the gradients
             p.setShader(new LinearGradient(0, 0, W, W, 0xFF8A5A36, 0xFF4E2F1A, Shader.TileMode.CLAMP));
             rect.set(0, 0, W, W);
             canvas.drawRoundRect(rect, f * 1.2f, f * 1.2f, p);
@@ -697,6 +698,7 @@ public class FMGameActivity extends BaseFragment {
                     int sq = flip ? 63 - (r * 8 + c) : r * 8 + c;
                     boolean darkSq = ((r + c) & 1) == 1;
                     float x = f + c * cell, y = f + r * cell;
+                    p.setColor(0xFF000000);
                     p.setShader(new LinearGradient(x, y, x + cell, y + cell,
                             darkSq ? 0xFF8B5530 : 0xFFF3DDB5, darkSq ? 0xFF6A3E20 : 0xFFE5C894, Shader.TileMode.CLAMP));
                     canvas.drawRect(x, y, x + cell, y + cell, p);
@@ -757,6 +759,7 @@ public class FMGameActivity extends BaseFragment {
                 p.setShader(null);
                 p.setColor(0x55000000);
                 canvas.drawCircle(cx + cell * .02f, cy + cell * .06f, rad, p);
+                p.setColor(0xFF000000);
                 p.setShader(new RadialGradient(cx - rad * .35f, cy - rad * .4f, rad * 1.5f,
                         white ? new int[]{0xFFFFFFFF, 0xFFF1E6CF, 0xFFC9B48E} : new int[]{0xFF7A5646, 0xFF3A261C, 0xFF140B07},
                         new float[]{0f, .55f, 1f}, Shader.TileMode.CLAMP));
@@ -770,6 +773,7 @@ public class FMGameActivity extends BaseFragment {
                 canvas.drawCircle(cx, cy, rad * .66f, p);
                 if (Math.abs(piece) == 2) {
                     p.setStyle(Paint.Style.FILL);
+                    p.setColor(0xFF000000);
                     p.setShader(new RadialGradient(cx - rad * .1f, cy - rad * .12f, rad * .5f,
                             new int[]{0xFFFFE9A0, 0xFFE0A21A}, null, Shader.TileMode.CLAMP));
                     canvas.drawCircle(cx, cy, rad * .38f, p);
