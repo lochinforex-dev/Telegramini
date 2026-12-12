@@ -67,6 +67,29 @@ public class AssistantRowCell extends FrameLayout {
         }
     }
 
+    private TextView title;
+    private TextView sub;
+    private int appliedBg = 0;
+
+    /** The colors follow the day/night theme: a row that was built in one theme is repainted when the theme changes. */
+    private void applyColors() {
+        int bg = Theme.getColor(Theme.key_windowBackgroundWhite);
+        if (bg == appliedBg || title == null || sub == null) {
+            return;
+        }
+        appliedBg = bg;
+        setBackgroundColor(bg);
+        title.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+        sub.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
+        dividerPaint.setColor(Theme.getColor(Theme.key_divider));
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        applyColors();
+    }
+
     public AssistantRowCell(Context context) {
         super(context);
         setWillNotDraw(false);
@@ -77,7 +100,7 @@ public class AssistantRowCell extends FrameLayout {
         alp.leftMargin = dp(13);
         addView(avatar, alp);
 
-        TextView title = new TextView(context);
+        title = new TextView(context);
         title.setText("FastMessenger Helper");
         title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
         title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
@@ -90,7 +113,7 @@ public class AssistantRowCell extends FrameLayout {
         tlp.topMargin = dp(15);
         addView(title, tlp);
 
-        TextView sub = new TextView(context);
+        sub = new TextView(context);
         sub.setText(org.telegram.ui.TaqvimYordamchi.tr("PDF, Word, Excel: konvertor. Internetsiz ishlaydi",
                 "\u041a\u043e\u043d\u0432\u0435\u0440\u0442\u0435\u0440 PDF, Word, Excel. \u0411\u0435\u0437 \u0438\u043d\u0442\u0435\u0440\u043d\u0435\u0442\u0430",
                 "PDF, Word, Excel converter. Works offline"));
@@ -130,6 +153,7 @@ public class AssistantRowCell extends FrameLayout {
 
     @Override
     protected void onDraw(Canvas canvas) {
+        applyColors();
         super.onDraw(canvas);
         canvas.drawLine(dp(78), getHeight() - 1, getWidth(), getHeight() - 1, dividerPaint);
     }

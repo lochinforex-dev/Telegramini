@@ -155,6 +155,10 @@ public class AdStripCell extends FrameLayout {
 
     /** Re-reads the ads and starts showing them from the first one. */
     public void update() {
+        // repaint with the colors of the theme that is on now (the cell may have been built in the other one)
+        labelView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
+        textView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+        setBackgroundColor(admobMode ? 0xFFFFFFFF : Theme.getColor(Theme.key_windowBackgroundGray));
         ads = AdBannerController.getInstance().getAds();
         if (ads.isEmpty() && AdMobHelper.isStripLoaded()) {
             setAdMobMode(true);
@@ -191,6 +195,8 @@ public class AdStripCell extends FrameLayout {
             }
             admobView = null;
         }
+        // Google's banner is white; if the picture is a little smaller than the row, the left-over strip must not show the dark chat background
+        setBackgroundColor(on ? 0xFFFFFFFF : Theme.getColor(Theme.key_windowBackgroundGray));
         if (admobMode != on) {
             admobMode = on;
             labelView.setVisibility(on ? GONE : VISIBLE);
