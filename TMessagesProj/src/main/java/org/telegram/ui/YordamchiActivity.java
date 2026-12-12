@@ -5,6 +5,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 
+import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarMenu;
@@ -16,11 +17,62 @@ import org.telegram.ui.ActionBar.Theme;
  * Opens the "FastMessenger Helper" page (all logic is in TaqvimYordamchi) from the chat list row.
  * The trash button in the top bar clears the finished files kept in the chat.
  */
-public class YordamchiActivity extends BaseFragment {
+public class YordamchiActivity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate {
 
     private static final int CLEAR_ID = 1;
 
     private TaqvimYordamchi page;
+
+    private FrameLayout rootView;
+    private int builtWithBg;
+
+    @Override
+    public boolean onFragmentCreate() {
+        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.didSetNewTheme);
+        return super.onFragmentCreate();
+    }
+
+    @Override
+    public void onFragmentDestroy() {
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.didSetNewTheme);
+        super.onFragmentDestroy();
+    }
+
+    @Override
+    public void didReceivedNotification(int id, int account, Object... args) {
+        if (id == NotificationCenter.didSetNewTheme) {
+            applyTheme();
+        }
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        applyTheme();
+    }
+
+    /** The colors were read once when the page opened; after day/night switch the page is built again with the new ones. */
+    private void applyTheme() {
+        if (rootView == null || getParentActivity() == null) {
+            return;
+        }
+        int bg = Theme.getColor(Theme.key_windowBackgroundWhite);
+        if (bg == builtWithBg) {
+            return;
+        }
+        buildPage(getParentActivity());
+    }
+
+    private void buildPage(Context context) {
+        builtWithBg = Theme.getColor(Theme.key_windowBackgroundWhite);
+        rootView.removeAllViews();
+        rootView.setBackgroundColor(builtWithBg);
+        page = new TaqvimYordamchi(this, context,
+                Theme.getColor(Theme.key_windowBackgroundWhiteBlackText),
+                0xFF1F8A70,
+                Theme.getColor(Theme.key_windowBackgroundGray));
+        rootView.addView(page, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
 
     @Override
     public View createView(Context context) {
@@ -42,13 +94,8 @@ public class YordamchiActivity extends BaseFragment {
         menu.addItem(CLEAR_ID, R.drawable.msg_delete);
 
         FrameLayout root = new FrameLayout(context);
-        root.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
-
-        page = new TaqvimYordamchi(this, context,
-                Theme.getColor(Theme.key_windowBackgroundWhiteBlackText),
-                0xFF1F8A70,
-                Theme.getColor(Theme.key_windowBackgroundGray));
-        root.addView(page, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        rootView = root;
+        buildPage(context);
 
         fragmentView = root;
         return root;
