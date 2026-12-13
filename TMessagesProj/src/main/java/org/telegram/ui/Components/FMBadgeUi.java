@@ -300,8 +300,9 @@ public class FMBadgeUi {
         req.flags = 3;
         req.first_name = first;
         req.last_name = last;
-        if (uf != null && uf.about != null) {
-            String about = FMBadge.strip(uf.about);
+        if (uf != null) {
+            // an empty bio comes from Telegram as null; it is still a bio that can carry the code
+            String about = FMBadge.strip(uf.about == null ? "" : uf.about);
             if (id > 0) {
                 // Telegram's server trims invisible characters at the start and the end of a bio, so the code
                 // goes after the first visible character (a short dot is used when the bio is empty)
