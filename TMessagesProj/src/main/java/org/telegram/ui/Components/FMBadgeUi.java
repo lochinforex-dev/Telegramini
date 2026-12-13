@@ -301,7 +301,15 @@ public class FMBadgeUi {
         req.first_name = first;
         req.last_name = last;
         if (uf != null && uf.about != null) {
-            String about = FMBadge.strip(uf.about) + (id > 0 ? FMBadge.marker(id, expiryMs) : "");
+            String about = FMBadge.strip(uf.about);
+            if (id > 0) {
+                // Telegram's server trims invisible characters at the start and the end of a bio, so the code
+                // goes after the first visible character (a short dot is used when the bio is empty)
+                if (about.trim().length() == 0) {
+                    about = "\u00B7";
+                }
+                about = about.substring(0, 1) + FMBadge.marker(id, expiryMs) + about.substring(1);
+            }
             if (about.length() <= MessagesController.getInstance(account).getAboutLimit()) {
                 req.flags |= 4;
                 req.about = about;
