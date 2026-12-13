@@ -338,11 +338,10 @@ public class FMGameNet implements NotificationCenter.NotificationCenterDelegate 
         save();
         TLRPC.User me = UserConfig.getInstance(account).getCurrentUser();
         String myName = me == null ? "" : nameOf(me);
-        String visible = (type == FMGameActivity.CHECKERS ? "⚫ " : "♟ ")
-                + gameName(type) + tr(" taklifi.\n", " — приглашение.\n", " invitation.\n")
-                + tr(myName + " sizni " + (type == FMGameActivity.CHECKERS ? "shashkaga" : "shaxmatga") + " taklif qildi. O'ynash uchun FastMessenger'ni Play Market'dan yuklab oling.",
-                myName + " приглашает вас сыграть. Чтобы играть, скачайте FastMessenger в Play Market.",
-                myName + " invited you to play. To play, download FastMessenger from Play Market.");
+        String visible = (type == FMGameActivity.CHECKERS ? "\u26AB " : "\u265F ")
+                + tr("O'ynash uchun FastMessenger'ni Play Market'dan o'rnatishingiz mumkin.",
+                "\u0414\u043b\u044f \u0438\u0433\u0440\u044b \u043c\u043e\u0436\u043d\u043e \u0443\u0441\u0442\u0430\u043d\u043e\u0432\u0438\u0442\u044c FastMessenger \u0438\u0437 Play Market.",
+                "To play, you can install FastMessenger from Play Market.");
         send(account, user.id, encode(visible, head(T_INVITE, g)), false);
         return g;
     }
@@ -489,7 +488,7 @@ public class FMGameNet implements NotificationCenter.NotificationCenterDelegate 
                     }
                     if (m.out && m.message != null && m.message.contains(PREFIX) && to > 0) {
                         String p = decode(m.message);
-                        if (p != null && p.length() > 0 && Character.digit(p.charAt(0), 16) != T_INVITE) {
+                        if (p != null && p.length() > 0) {
                             deleteLocal(account, to, (Integer) args[1]);
                         }
                     }
@@ -500,7 +499,12 @@ public class FMGameNet implements NotificationCenter.NotificationCenterDelegate 
         }
     }
 
+    private static final java.util.HashSet<String> deletedKeys = new java.util.HashSet<>();
+
     private static void deleteLocal(int account, long did, int msgId) {
+        if (!deletedKeys.add(account + ":" + did + ":" + msgId)) {
+            return; // already removed
+        }
         ArrayList<Integer> ids = new ArrayList<>();
         ids.add(msgId);
         MessagesController.getInstance(account).deleteMessages(ids, null, null, did, 0, false, 0);
@@ -535,9 +539,13 @@ public class FMGameNet implements NotificationCenter.NotificationCenterDelegate 
             if (p.length() != 10) {
                 return;
             }
-            onInvite(account, did, gid, type);
+            if (onInvite(account, did, gid, type)) {
+                deleteLocal(account, did, msgId); // an invitation I understood leaves no text in my chat
+            }
             return;
         }
+        // every control message of the game is removed from my chat at once, whatever happens next
+        deleteLocal(account, did, msgId);
         Game g = find(gid);
         if (g == null && (kind == T_ACCEPT || kind == T_MOVE) && !toldCancelled.contains(gid)) {
             // an answer to an invitation I took back: only a FastMessenger user can send this, so tell him
@@ -612,16 +620,16 @@ public class FMGameNet implements NotificationCenter.NotificationCenterDelegate 
         }
     }
 
-    private void onInvite(int account, long did, int gid, int type) {
+    private boolean onInvite(int account, long did, int gid, int type) {
         // only people from my contacts, and only when I have not asked to stop their invitations
         if (ContactsController.getInstance(account).contactsDict.get(did) == null) {
-            return;
+            return false;
         }
         if (blockedInvites(did)) {
-            return;
+            return false;
         }
         if (org.telegram.messenger.PrivateChatController.getInstance().isLocked(did)) {
-            return; // a person from "Maxfiy chatlar" must not pop up on the screen
+            return false; // a person from "Maxfiy chatlar" must not pop up on the screen
         }
         if (hasOpen()) {
             // one game at a time: the inviter is told "no" quietly
@@ -630,15 +638,15 @@ public class FMGameNet implements NotificationCenter.NotificationCenterDelegate 
             busy.type = type;
             busy.opp = did;
             send(account, did, encode("\u265F", head(T_DECLINE, busy)), true);
-            return;
+            return false;
         }
         long now = System.currentTimeMillis();
         Long last = lastInviteAt.get(did);
         if (last != null && now - last < 60_000L) {
-            return; // at most one invitation a minute from one person
+            return false; // at most one invitation a minute from one person
         }
         if (find(gid) != null || shownInvites.contains(gid)) {
-            return;
+            return false;
         }
         lastInviteAt.put(did, now);
         shownInvites.add(gid);
@@ -656,6 +664,7 @@ public class FMGameNet implements NotificationCenter.NotificationCenterDelegate 
         }
         save();
         AndroidUtilities.runOnUIThread(() -> showInvite(account, g));
+        return true;
     }
 
     public static void showInvite(int account, Game g) {
