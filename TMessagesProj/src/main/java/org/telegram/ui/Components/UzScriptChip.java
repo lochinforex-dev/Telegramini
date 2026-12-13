@@ -128,6 +128,9 @@ public class UzScriptChip {
     private static final int AUTO_NEW = 1; // plain Latin typed -> new Latin (ş ç ö ğ)
     private static final int AUTO_CYR = 2; // plain Latin typed -> Cyrillic
     private int autoMode;
+    // automatic text style: the styles (bit mask of TextStyleSpan flags) that every typed letter gets
+    private int autoStyle;
+    private int convFrom = -1;
     private boolean converting;
     private int prevLen;
     private String lastWord = "";
@@ -163,6 +166,11 @@ public class UzScriptChip {
         } catch (Throwable ignored) {
             autoMode = AUTO_OFF;
         }
+        try {
+            autoStyle = edit.getContext().getSharedPreferences("uz_script_chip", Context.MODE_PRIVATE).getInt("auto_style", 0);
+        } catch (Throwable ignored) {
+            autoStyle = 0;
+        }
         Editable initial = edit.getText();
         prevLen = initial == null ? 0 : initial.length();
         edit.addTextChangedListener(new TextWatcher() {
@@ -176,7 +184,10 @@ public class UzScriptChip {
 
             @Override
             public void afterTextChanged(Editable s) {
+                final int grew = s.length() - prevLen;
+                convFrom = -1;
                 autoConvert(s);
+                autoStyleApply(s, grew);
                 refresh();
             }
         });
@@ -376,6 +387,12 @@ public class UzScriptChip {
         b.setTextColor(0xFF37474F);
         b.setGravity(Gravity.CENTER);
         b.setOnClickListener(v -> applyStyle(kind));
+        if (kind >= 1 && kind <= 6) {
+            b.setOnLongClickListener(v -> {
+                toggleAutoStyle(kind);
+                return true;
+            });
+        }
         styleButtons[kind] = b;
         styleFlags[kind] = kind == 1 ? TextStyleSpan.FLAG_STYLE_BOLD : kind == 2 ? TextStyleSpan.FLAG_STYLE_ITALIC
                 : kind == 3 ? TextStyleSpan.FLAG_STYLE_UNDERLINE : kind == 4 ? TextStyleSpan.FLAG_STYLE_STRIKE
@@ -396,7 +413,100 @@ public class UzScriptChip {
         }
         styleRow.setVisibility(open ? View.VISIBLE : View.GONE);
         arrow.setRotation(open ? 180f : 0f);
-        arrow.setBackground(open ? pill(0xFFDCEBFB, 18) : null);
+        arrow.setBackground(open || autoStyle != 0 ? pill(open ? 0xFFDCEBFB : 0xFF9CC9F0, 18) : null);
+        if (open) {
+            try {
+                android.content.SharedPreferences sp = edit.getContext().getSharedPreferences("uz_script_chip", Context.MODE_PRIVATE);
+                if (!sp.getBoolean("style_hint", false)) {
+                    sp.edit().putBoolean("style_hint", true).apply();
+                    android.widget.Toast.makeText(edit.getContext(), org.telegram.ui.TaqvimYordamchi.tr(
+                            "Uslubni avto qilish uchun tugmani bosib turing",
+                            "Чтобы стиль включался сам, нажмите и удерживайте кнопку",
+                            "Press and hold a style button to make it automatic"), android.widget.Toast.LENGTH_LONG).show();
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /* ---------------- automatic style ---------------- */
+
+    private static String styleName(int kind) {
+        switch (kind) {
+            case 1: return org.telegram.ui.TaqvimYordamchi.tr("qalin", "жирный", "bold");
+            case 2: return org.telegram.ui.TaqvimYordamchi.tr("qiya", "курсив", "italic");
+            case 3: return org.telegram.ui.TaqvimYordamchi.tr("tagiga chizilgan", "подчёркнутый", "underline");
+            case 4: return org.telegram.ui.TaqvimYordamchi.tr("ustidan chizilgan", "зачёркнутый", "strikethrough");
+            case 5: return org.telegram.ui.TaqvimYordamchi.tr("yashirin", "скрытый", "spoiler");
+            default: return org.telegram.ui.TaqvimYordamchi.tr("kod", "код", "mono");
+        }
+    }
+
+    private void toggleAutoStyle(int kind) {
+        int flag = styleFlags[kind];
+        boolean turnOn = (autoStyle & flag) == 0;
+        if (turnOn) {
+            // mono does not mix with the other styles (same rule as the editor itself)
+            if (flag == TextStyleSpan.FLAG_STYLE_MONO) {
+                autoStyle = 0;
+            } else {
+                autoStyle &= ~TextStyleSpan.FLAG_STYLE_MONO;
+            }
+            autoStyle |= flag;
+        } else {
+            autoStyle &= ~flag;
+        }
+        try {
+            edit.getContext().getSharedPreferences("uz_script_chip", Context.MODE_PRIVATE)
+                    .edit().putInt("auto_style", autoStyle).apply();
+        } catch (Throwable ignored) {
+        }
+        try {
+            android.widget.Toast.makeText(edit.getContext(), turnOn
+                    ? org.telegram.ui.TaqvimYordamchi.tr("Avto yoqildi: ", "Авто включено: ", "Auto on: ") + styleName(kind)
+                    : org.telegram.ui.TaqvimYordamchi.tr("Avto o'chdi: ", "Авто выключено: ", "Auto off: ") + styleName(kind),
+                    android.widget.Toast.LENGTH_SHORT).show();
+        } catch (Throwable ignored) {
+        }
+        setStyleOpen(styleOpen);
+        updateActive();
+    }
+
+    private boolean styling;
+
+    /** every letter that was just typed gets the chosen automatic styles */
+    private void autoStyleApply(Editable e, int grew) {
+        if (autoStyle == 0 || styling || converting || !(edit instanceof EditTextCaption)) {
+            return;
+        }
+        int end = edit.getSelectionStart();
+        if (end < 0 || end != edit.getSelectionEnd() || end > e.length()) {
+            return;
+        }
+        int start;
+        if (convFrom >= 0 && convFrom < end) {
+            start = convFrom;
+        } else if (grew > 0 && grew <= 4) {
+            start = end - grew; // one typed character (or a pair), not a big paste
+        } else {
+            return;
+        }
+        if (start < 0 || start >= end) {
+            return;
+        }
+        styling = true;
+        try {
+            EditTextCaption c = (EditTextCaption) edit;
+            for (int k = 1; k <= 6; k++) {
+                int flag = styleFlags[k];
+                if ((autoStyle & flag) != 0) {
+                    c.addStyle(flag, start, end);
+                }
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            styling = false;
+        }
     }
 
     private void applyStyle(int kind) {
@@ -457,8 +567,9 @@ public class UzScriptChip {
                 continue;
             }
             boolean on = (cur & styleFlags[k]) != 0;
-            b.setTextColor(on ? 0xFF1A7FD0 : 0xFF37474F);
-            b.setBackground(on ? pill(0xFFDCEBFB, 17) : null);
+            boolean auto = k <= 6 && (autoStyle & styleFlags[k]) != 0;
+            b.setTextColor(auto ? Color.WHITE : on ? 0xFF1A7FD0 : 0xFF37474F);
+            b.setBackground(auto ? pill(0xFF1A7FD0, 17) : on ? pill(0xFFDCEBFB, 17) : null);
         }
     }
 
@@ -653,6 +764,7 @@ public class UzScriptChip {
             try {
                 BaseInputConnection.removeComposingSpans(e);
                 e.replace(ws, cursor, converted);
+                convFrom = ws;
                 edit.setSelection(Math.min(ws + converted.length(), e.length()));
             } catch (Throwable ignored) {
             } finally {
