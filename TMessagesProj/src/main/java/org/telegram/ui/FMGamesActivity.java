@@ -24,94 +24,6 @@ import org.telegram.ui.ActionBar.Theme;
 public class FMGamesActivity extends BaseFragment {
 
     private int level = 2;
-    private LinearLayout onlineBox;
-
-    @Override
-    public void onResume() {
-        super.onResume();
-        fillOnline();
-    }
-
-    private void pickFriend(final int game) {
-        Bundle args = new Bundle();
-        args.putBoolean("onlyUsers", true);
-        args.putBoolean("destroyAfterSelect", true);
-        args.putBoolean("returnAsResult", true);
-        args.putBoolean("allowSelf", false);
-        ContactsActivity c = new ContactsActivity(args);
-        c.setDelegate((user, param, activity) -> {
-            FMGameNet.Game g = FMGameNet.invite(currentAccount, user, game);
-            if (g == null) {
-                android.widget.Toast.makeText(getParentActivity(), FMGameNet.hasOpen()
-                        ? tr("Avval joriy o'yinni tugating yoki taklifni bekor qiling", "Сначала закончите текущую игру или отмените приглашение", "Finish the current game or cancel the invitation first")
-                        : tr("Bu odamga taklif yuborib bo'lmaydi", "Нельзя пригласить этого человека", "Can't invite this person"), android.widget.Toast.LENGTH_LONG).show();
-                return;
-            }
-            presentFragment(new FMGameActivity(g.id), true);
-        });
-        presentFragment(c);
-    }
-
-    /** the list of games with friends: invitations, waiting and running games */
-    private void fillOnline() {
-        if (onlineBox == null || getParentActivity() == null) {
-            return;
-        }
-        onlineBox.removeAllViews();
-        boolean any = false;
-        for (final FMGameNet.Game g : FMGameNet.list()) {
-            if (g.status == FMGameNet.ST_ENDED) {
-                continue;
-            }
-            if (!any) {
-                any = true;
-                TextView h = new TextView(getParentActivity());
-                h.setText(tr("Do'stlar bilan o'yinlar", "Игры с друзьями", "Games with friends"));
-                h.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
-                h.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
-                h.setPadding(0, 0, 0, dp(6));
-                onlineBox.addView(h);
-            }
-            String what = g.type == FMGameActivity.CHECKERS ? tr("Shashka", "Шашки", "Checkers") : tr("Shaxmat", "Шахматы", "Chess");
-            String st = g.status == FMGameNet.ST_WAITING ? tr("javob kutilyapti", "ждём ответ", "waiting for answer")
-                    : g.status == FMGameNet.ST_INVITED ? tr("taklif qildi — qabul qiling", "приглашает — примите", "invited you — accept")
-                    : g.turnColor() == g.color ? tr("sizning yurishingiz", "ваш ход", "your move") : tr("do'st yuradi", "ходит друг", "friend's move");
-            TextView row = new TextView(getParentActivity());
-            row.setText(what + " · " + g.oppName + "\n" + st);
-            row.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
-            row.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
-            row.setPadding(dp(14), dp(10), dp(14), dp(10));
-            GradientDrawable gd = new GradientDrawable();
-            gd.setCornerRadius(dp(12));
-            gd.setColor(0x142F80ED);
-            row.setBackground(gd);
-            row.setOnClickListener(v -> {
-                if (g.status == FMGameNet.ST_INVITED) {
-                    FMGameNet.showInvite(currentAccount, g);
-                } else {
-                    presentFragment(new FMGameActivity(g.id));
-                }
-            });
-            row.setOnLongClickListener(v -> {
-                org.telegram.ui.ActionBar.AlertDialog.Builder b = new org.telegram.ui.ActionBar.AlertDialog.Builder(getParentActivity());
-                b.setTitle(tr("O'yinni o'chirish?", "Удалить игру?", "Delete this game?"));
-                b.setPositiveButton(tr("O'chirish", "Удалить", "Delete"), (d, w) -> {
-                    FMGameNet.remove(g.id);
-                    fillOnline();
-                });
-                b.setNegativeButton(tr("Bekor", "Отмена", "Cancel"), null);
-                showDialog(b.create());
-                return true;
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.bottomMargin = dp(8);
-            onlineBox.addView(row, lp);
-        }
-        if (any) {
-            View sp = new View(getParentActivity());
-            onlineBox.addView(sp, new LinearLayout.LayoutParams(1, dp(10)));
-        }
-    }
     private final TextView[] chips = new TextView[5];
 
     private static String tr(String uz, String ru, String en) {
@@ -140,11 +52,6 @@ public class FMGamesActivity extends BaseFragment {
         list.setPadding(dp(16), dp(16), dp(16), dp(24));
         scroll.addView(list, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(scroll, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        onlineBox = new LinearLayout(context);
-        onlineBox.setOrientation(LinearLayout.VERTICAL);
-        list.addView(onlineBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        fillOnline();
 
         TextView lv = new TextView(context);
         lv.setText(tr("Qiyinlik darajasi", "Уровень сложности", "Difficulty level"));
@@ -239,20 +146,9 @@ public class FMGamesActivity extends BaseFragment {
             b.setTitle(tr("Kim bilan o'ynaymiz?", "С кем играем?", "Who do you play with?"));
             b.setItems(new CharSequence[]{
                     tr("Kompyuter bilan (daraja " + level + ")", "С компьютером (уровень " + level + ")", "Computer (level " + level + ")"),
-                    tr("Do'st bilan, bir telefonda", "С другом, на одном телефоне", "With a friend, one phone"),
-                    tr("Telegramdagi do'stga taklif", "Пригласить друга в Telegram", "Invite a Telegram friend")
+                    tr("Do'st bilan, bir telefonda", "С другом, на одном телефоне", "With a friend, one phone")
             }, (d, which) -> {
-                if (which == 2) {
-                    if (FMGameNet.hasOpen()) {
-                        android.widget.Toast.makeText(getParentActivity(),
-                                tr("Avval joriy o'yinni tugating yoki taklifni bekor qiling", "Сначала закончите текущую игру или отмените приглашение", "Finish the current game or cancel the invitation first"),
-                                android.widget.Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                    pickFriend(game);
-                } else {
-                    presentFragment(new FMGameActivity(game, level, which == 0 ? FMGameActivity.VS_COMPUTER : FMGameActivity.TWO_PLAYERS));
-                }
+                presentFragment(new FMGameActivity(game, level, which == 0 ? FMGameActivity.VS_COMPUTER : FMGameActivity.TWO_PLAYERS));
             });
             showDialog(b.create());
         });

@@ -124,6 +124,10 @@ public class FMGameNet implements NotificationCenter.NotificationCenterDelegate 
 
     /** Called once from the chat list; later calls do nothing. */
     public static void start() {
+        // Online play with Telegram friends is switched off: nothing listens to chat messages any more.
+        if (true) {
+            return;
+        }
         if (started) {
             return;
         }
