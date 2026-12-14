@@ -7194,6 +7194,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
         showFiltersHint();
         watchHiddenArchive();
+        // the list may already be built (no ad row comes later): hide the archive row again after the first layout too
+        AndroidUtilities.cancelRunOnUIThread(rehideArchiveRunnable);
+        AndroidUtilities.runOnUIThread(rehideArchiveRunnable, 250);
+        AndroidUtilities.runOnUIThread(rehideArchiveRunnable, 900);
+        AndroidUtilities.runOnUIThread(rehideArchiveRunnable, 2000);
         if (viewPages != null) {
             for (int a = 0; a < viewPages.length; a++) {
                 if (viewPages[a].dialogsType == 0 && viewPages[a].archivePullViewState == ARCHIVE_ITEM_STATE_HIDDEN && viewPages[a].layoutManager.findFirstVisibleItemPosition() == 0 && hasHiddenArchive()) {
