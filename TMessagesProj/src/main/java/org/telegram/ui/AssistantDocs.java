@@ -511,11 +511,24 @@ public final class AssistantDocs {
         double defaultWidth = 500;
         boolean twoByte;
         boolean hasMap;
+        boolean bold, italic;
+        int family; // 0 sans, 1 serif, 2 monospace
 
         double widthOf(int code) {
             Double w = widths.get(code);
+            if (w == null && widths.isEmpty() && !twoByte && code >= 32 && code <= 126) {
+                // a standard font without a /Widths list: use the widths of Helvetica, a little narrower for serif
+                return HELV[code - 32] * (family == 1 ? 0.93 : family == 2 ? 1.08 : 1.0) / 1000.0;
+            }
             return (w == null ? defaultWidth : w) / 1000.0;
         }
+
+        private static final int[] HELV = {278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278,
+                556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556,
+                1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778,
+                667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556,
+                333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556,
+                556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584};
     }
 
     private static class PdfDoc {
@@ -1080,6 +1093,19 @@ public final class AssistantDocs {
         PdfObj fo = doc.objs.get(objId);
         if (fo != null) {
             f.twoByte = fo.dict.contains("/Type0");
+            Matcher bn = Pattern.compile("/BaseFont\\s*/([^\\s/<>\\[\\]()]+)").matcher(fo.dict);
+            if (bn.find()) {
+                String nm = bn.group(1).toLowerCase(java.util.Locale.ROOT);
+                f.bold = nm.contains("bold") || nm.contains("black") || nm.contains("heavy") || nm.contains("semibold") || nm.contains("demi");
+                f.italic = nm.contains("italic") || nm.contains("oblique") || nm.endsWith("-it") || nm.contains(",it");
+                if (nm.contains("courier") || nm.contains("mono") || nm.contains("consolas")) {
+                    f.family = 2;
+                } else if (nm.contains("times") || nm.contains("serif") && !nm.contains("sans") || nm.contains("georgia")
+                        || nm.contains("garamond") || nm.contains("palatino") || nm.contains("cambria") || nm.contains("minion")
+                        || nm.contains("bookman") || nm.contains("century") || nm.contains("liberationserif")) {
+                    f.family = 1;
+                }
+            }
             Matcher m = Pattern.compile("/ToUnicode\\s+(\\d+)\\s+\\d+\\s+R").matcher(fo.dict);
             if (m.find()) {
                 byte[] data = decodeStream(doc.objs.get(Integer.parseInt(m.group(1))));
@@ -1306,6 +1332,8 @@ public final class AssistantDocs {
     private static class Frag {
         double x, w, fs;
         String text;
+        boolean bold, italic;
+        int family;
     }
 
     private static class TLine {
@@ -1435,7 +1463,7 @@ public final class AssistantDocs {
                     if ((op.equals("'") || op.equals("\"")) && n >= 1 && stack.get(n - 1).type == Tok.STR) {
                         String raw = stack.get(n - 1).str;
                         addFrag(lines, showString(raw, font), csx * (e + pen * a) + ctx, csy * f + cty,
-                                showAdvance(raw, font, fontSize, charSp, wordSp) * Math.abs(a * csx), Math.abs(fontSize * d * csy));
+                                showAdvance(raw, font, fontSize, charSp, wordSp) * Math.abs(a * csx), Math.abs(fontSize * d * csy), font);
                         pen += showAdvance(raw, font, fontSize, charSp, wordSp);
                     }
                     break;
@@ -1457,7 +1485,7 @@ public final class AssistantDocs {
                         String raw = stack.get(n - 1).str;
                         double adv = showAdvance(raw, font, fontSize, charSp, wordSp);
                         addFrag(lines, showString(raw, font), csx * (e + pen * a) + ctx, csy * f + cty,
-                                adv * Math.abs(a * csx), Math.abs(fontSize * d * csy));
+                                adv * Math.abs(a * csx), Math.abs(fontSize * d * csy), font);
                         pen += adv;
                     }
                     break;
@@ -1467,7 +1495,7 @@ public final class AssistantDocs {
                             if (el.type == Tok.STR) {
                                 double adv = showAdvance(el.str, font, fontSize, charSp, wordSp);
                                 addFrag(lines, showString(el.str, font), csx * (e + pen * a) + ctx, csy * f + cty,
-                                        adv * Math.abs(a * csx), Math.abs(fontSize * d * csy));
+                                        adv * Math.abs(a * csx), Math.abs(fontSize * d * csy), font);
                                 pen += adv;
                             } else if (el.type == Tok.NUM) {
                                 pen -= el.num / 1000.0 * fontSize;
@@ -1515,11 +1543,16 @@ public final class AssistantDocs {
         return out.toString().trim();
     }
 
-    private static void addFrag(List<TLine> lines, String text, double x, double y, double w, double fs) {
+    private static void addFrag(List<TLine> lines, String text, double x, double y, double w, double fs, PdfFont font) {
         if (text == null || text.isEmpty()) {
             return;
         }
         Frag fr = new Frag();
+        if (font != null) {
+            fr.bold = font.bold;
+            fr.italic = font.italic;
+            fr.family = font.family;
+        }
         fr.text = text;
         fr.x = x;
         fr.w = w;
@@ -1835,6 +1868,8 @@ public final class AssistantDocs {
     public static class RichFrag {
         public double x, w, fs;
         public String text;
+        public boolean bold, italic;
+        public int family; // 0 sans, 1 serif, 2 monospace
     }
 
     public static class RichLine {
@@ -1850,6 +1885,7 @@ public final class AssistantDocs {
     }
 
     public static class RichPage {
+        public double width = 595, height = 842; // points (from the MediaBox)
         public final List<RichLine> lines = new ArrayList<>();
         public final List<RichImage> images = new ArrayList<>();
     }
@@ -1887,6 +1923,14 @@ public final class AssistantDocs {
                     if (page == null) {
                         continue;
                     }
+                    try {
+                        double[] mb = mediaBoxOf(doc, page);
+                        if (mb != null) {
+                            rp.width = mb[2] - mb[0];
+                            rp.height = mb[3] - mb[1];
+                        }
+                    } catch (Throwable ignored) {
+                    }
                     Map<String, Integer> fontRefs = fontsOfPage(doc, page);
                     Map<String, Integer> xobjs = resourceNames(doc, page, "/XObject");
                     List<double[]> imgs = new ArrayList<>();
@@ -1901,6 +1945,9 @@ public final class AssistantDocs {
                             rf.w = f.w;
                             rf.fs = f.fs;
                             rf.text = f.text;
+                            rf.bold = f.bold;
+                            rf.italic = f.italic;
+                            rf.family = f.family;
                             rl.frags.add(rf);
                         }
                         rp.lines.add(rl);
@@ -1947,6 +1994,30 @@ public final class AssistantDocs {
         } catch (Throwable ignored) {
         }
         return result;
+    }
+
+    private static double[] mediaBoxOf(PdfDoc doc, PdfObj page) {
+        PdfObj cur = page;
+        int guard = 0;
+        while (cur != null && guard++ < 20) {
+            Matcher m = Pattern.compile("/MediaBox\\s*\\[\\s*(-?[0-9.]+)\\s+(-?[0-9.]+)\\s+(-?[0-9.]+)\\s+(-?[0-9.]+)\\s*\\]").matcher(cur.dict);
+            if (m.find()) {
+                double[] v = new double[4];
+                for (int i = 0; i < 4; i++) {
+                    v[i] = Double.parseDouble(m.group(i + 1));
+                }
+                if (v[2] - v[0] > 50 && v[3] - v[1] > 50) {
+                    return v;
+                }
+                return null;
+            }
+            Matcher pm = Pattern.compile("/Parent\\s+(\\d+)\\s+\\d+\\s+R").matcher(cur.dict);
+            if (!pm.find()) {
+                break;
+            }
+            cur = doc.objs.get(Integer.parseInt(pm.group(1)));
+        }
+        return null;
     }
 
     private static Map<String, Integer> resourceNames(PdfDoc doc, PdfObj page, String key) {
