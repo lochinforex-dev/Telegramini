@@ -582,7 +582,7 @@ public class UzScriptChip {
         t.setTextColor(color);
         t.setGravity(Gravity.CENTER);
         t.setOnClickListener(l);
-        optsRow.addView(t, new android.widget.LinearLayout.LayoutParams(dp(40), dp(36)));
+        optsRow.addView(t, new android.widget.LinearLayout.LayoutParams(dp(40), dp(40)));
         return t;
     }
 
@@ -593,10 +593,11 @@ public class UzScriptChip {
         if (optsPopup == null) {
             Context ctx = edit.getContext();
             optsRow = new android.widget.LinearLayout(ctx);
-            optsRow.setOrientation(android.widget.LinearLayout.HORIZONTAL);
-            optsRow.setGravity(Gravity.CENTER_VERTICAL);
-            optsRow.setPadding(dp(6), dp(2), dp(6), dp(2));
-            optsRow.setBackground(pill(Color.WHITE, 20));
+            // a narrow column right above the send button, so that it covers as little of the chat as possible
+            optsRow.setOrientation(android.widget.LinearLayout.VERTICAL);
+            optsRow.setGravity(Gravity.CENTER_HORIZONTAL);
+            optsRow.setPadding(dp(3), dp(4), dp(3), dp(4));
+            optsRow.setBackground(pill(Color.WHITE, 23));
             optSchedule = optButton(ctx, "\uD83D\uDCC5", 0xFF2F86D6, v -> actions.schedule());
             optEffect = optButton(ctx, "\u2728", 0xFF7A5AF0, v -> actions.effect());
             optSilent = optButton(ctx, "\uD83D\uDD15", 0xFFE0603A, v -> actions.silent());
@@ -629,8 +630,8 @@ public class UzScriptChip {
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         int[] loc = new int[2];
         edit.getLocationOnScreen(loc);
-        int x = edit.getRootView().getWidth() - optsRow.getMeasuredWidth() - dp(12);
-        int y = loc[1] - optsRow.getMeasuredHeight() - dp(14);
+        int x = edit.getRootView().getWidth() - optsRow.getMeasuredWidth() - dp(9);
+        int y = loc[1] - optsRow.getMeasuredHeight() - dp(16);
         return new int[]{x, y};
     }
 
