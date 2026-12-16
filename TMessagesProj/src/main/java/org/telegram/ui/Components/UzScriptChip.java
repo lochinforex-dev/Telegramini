@@ -484,10 +484,16 @@ public class UzScriptChip {
             return;
         }
         int start;
+        int cs = BaseInputConnection.getComposingSpanStart(e);
+        int ce = BaseInputConnection.getComposingSpanEnd(e);
         if (convFrom >= 0 && convFrom < end) {
             start = convFrom;
-        } else if (grew > 0 && grew <= 4) {
-            start = end - grew; // one typed character (or a pair), not a big paste
+        } else if (cs >= 0 && ce == end && cs < ce && ce - cs <= 2000) {
+            // the keyboard is writing this word (or the spoken phrase): the whole composing part gets the style, because
+            // the keyboard rewrites it with every letter and the style of the earlier letters would be lost
+            start = cs;
+        } else if (grew > 0 && grew <= 2000) {
+            start = end - grew; // typed letters, a spoken phrase or a paste
         } else {
             return;
         }
@@ -722,6 +728,11 @@ public class UzScriptChip {
         if (cursor <= 0 || cursor != edit.getSelectionEnd() || cursor > e.length()) {
             return;
         }
+        final int grown = e.length() - previous;
+        if (grown >= 2 && grown <= 600 && !(grown == 2 && isApostropheChar(e.charAt(cursor - 1)))) {
+            convertChunk(e, cursor, grown);
+            return;
+        }
         int ws = cursor;
         while (ws > 0 && isWordChar(e.charAt(ws - 1))) {
             ws--;
@@ -776,6 +787,52 @@ public class UzScriptChip {
         lastWord = converted;
         lastRaw = raw;
         lastWordStart = ws;
+    }
+
+    /**
+     * Several letters arrived at once (voice typing, a suggestion of the keyboard, a paste): the whole new part is written in
+     * the chosen script, like the letters typed one by one.
+     */
+    private void convertChunk(Editable e, int cursor, int inserted) {
+        int from = cursor - inserted;
+        int cs = BaseInputConnection.getComposingSpanStart(e);
+        int ce = BaseInputConnection.getComposingSpanEnd(e);
+        if (cs >= 0 && ce == cursor && cs < ce && ce - cs <= 600) {
+            from = Math.min(from, cs);
+        }
+        // the word that the chunk continues
+        while (from > 0 && isWordChar(e.charAt(from - 1))) {
+            from--;
+        }
+        if (from < 0 || from >= cursor) {
+            return;
+        }
+        final String part = e.subSequence(from, cursor).toString();
+        lastWord = "";
+        lastRaw = "";
+        lastWordStart = -1;
+        if (part.contains("://") || part.contains("www.") || part.indexOf('@') >= 0 || part.indexOf('#') >= 0
+                || part.indexOf('/') >= 0 || e.getSpans(from, cursor, ReplacementSpan.class).length > 0) {
+            return;
+        }
+        if (UzScript.detect(part) != UzScript.LAT) {
+            return; // already in the other script, or no letters
+        }
+        final String converted = UzScript.convert(part, UzScript.LAT, autoMode == AUTO_NEW ? UzScript.NEW : UzScript.CYR);
+        if (converted.equals(part)) {
+            return;
+        }
+        converting = true;
+        try {
+            BaseInputConnection.removeComposingSpans(e);
+            e.replace(from, cursor, converted);
+            convFrom = from;
+            edit.setSelection(Math.min(from + converted.length(), e.length()));
+        } catch (Throwable ignored) {
+        } finally {
+            converting = false;
+        }
+        prevLen = e.length();
     }
 
     /* ---------------- menu ---------------- */
