@@ -131,6 +131,11 @@ public class UzScriptChip {
     // automatic text style: the styles (bit mask of TextStyleSpan flags) that every typed letter gets
     private int autoStyle;
     private int convFrom = -1;
+    private int convEnd = -1;
+    // the part of the text that the last change touched (does not depend on the cursor position, which the keyboard moves later)
+    private int chgStart = -1;
+    private int chgEnd = -1;
+    private int chgCount;
     private boolean converting;
     private int prevLen;
     private String lastWord = "";
@@ -180,12 +185,18 @@ public class UzScriptChip {
 
             @Override
             public void onTextChanged(CharSequence s, int start, int before, int count) {
+                if (!converting && !styling) {
+                    chgStart = start;
+                    chgEnd = start + count;
+                    chgCount = count;
+                }
             }
 
             @Override
             public void afterTextChanged(Editable s) {
                 final int grew = s.length() - prevLen;
                 convFrom = -1;
+                convEnd = -1;
                 autoConvert(s);
                 autoStyleApply(s, grew);
                 refresh();
@@ -479,25 +490,31 @@ public class UzScriptChip {
         if (autoStyle == 0 || styling || converting || !(edit instanceof EditTextCaption)) {
             return;
         }
-        int end = edit.getSelectionStart();
-        if (end < 0 || end != edit.getSelectionEnd() || end > e.length()) {
+        int start = chgStart;
+        int end = chgEnd;
+        if (start < 0 || end < 0) {
             return;
         }
-        int start;
+        if (convFrom >= 0 && convEnd > convFrom) {
+            start = Math.min(start, convFrom);
+            end = Math.max(end, convEnd);
+        }
+        end = Math.min(end, e.length());
+        if (end <= start) {
+            return; // a deletion
+        }
         int cs = BaseInputConnection.getComposingSpanStart(e);
         int ce = BaseInputConnection.getComposingSpanEnd(e);
-        if (convFrom >= 0 && convFrom < end) {
-            start = convFrom;
-        } else if (cs >= 0 && ce == end && cs < ce && ce - cs <= 2000) {
+        if (cs >= 0 && ce > cs && cs <= end && ce >= start && ce - cs <= 2000) {
             // the keyboard is writing this word (or the spoken phrase): the whole composing part gets the style, because
             // the keyboard rewrites it with every letter and the style of the earlier letters would be lost
-            start = cs;
-        } else if (grew > 0 && grew <= 2000) {
-            start = end - grew; // typed letters, a spoken phrase or a paste
-        } else {
-            return;
+            start = Math.min(start, cs);
+            end = Math.max(end, ce);
+        } else if (chgCount > 1 && !edit.isFocused()) {
+            return; // a draft or a text that the app put in, not typing
         }
-        if (start < 0 || start >= end) {
+        end = Math.min(end, e.length());
+        if (start < 0 || start >= end || end - start > 2000) {
             return;
         }
         styling = true;
@@ -777,6 +794,7 @@ public class UzScriptChip {
                 BaseInputConnection.removeComposingSpans(e);
                 e.replace(ws, cursor, converted);
                 convFrom = ws;
+                convEnd = ws + converted.length();
                 edit.setSelection(Math.min(ws + converted.length(), e.length()));
             } catch (Throwable ignored) {
             } finally {
@@ -827,6 +845,7 @@ public class UzScriptChip {
             BaseInputConnection.removeComposingSpans(e);
             e.replace(from, cursor, converted);
             convFrom = from;
+            convEnd = from + converted.length();
             edit.setSelection(Math.min(from + converted.length(), e.length()));
         } catch (Throwable ignored) {
         } finally {
