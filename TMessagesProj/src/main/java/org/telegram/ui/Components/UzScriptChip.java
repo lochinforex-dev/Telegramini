@@ -485,11 +485,70 @@ public class UzScriptChip {
 
     private boolean styling;
 
+    private final Runnable recheckStyle = new Runnable() {
+        @Override
+        public void run() {
+            recheckWordStyle();
+        }
+    };
+
+    /**
+     * A moment after typing: the word before the cursor must have every automatic style from its first letter. Some
+     * keyboards (and the first letter after a chat was opened) rewrite the text after the change, which drops the style of
+     * the first letters; this puts it back.
+     */
+    private void recheckWordStyle() {
+        try {
+            if (autoStyle == 0 || styling || converting || !(edit instanceof EditTextCaption)) {
+                return;
+            }
+            Editable e = edit.getText();
+            int cursor = edit.getSelectionStart();
+            if (e == null || cursor <= 0 || cursor > e.length() || cursor != edit.getSelectionEnd()) {
+                return;
+            }
+            int ws = cursor;
+            while (ws > 0 && isWordChar(e.charAt(ws - 1))) {
+                ws--;
+            }
+            int cs = BaseInputConnection.getComposingSpanStart(e);
+            int ce = BaseInputConnection.getComposingSpanEnd(e);
+            if (cs >= 0 && ce > cs && ce <= cursor + 1 && cs < ws) {
+                ws = cs;
+            }
+            if (ws >= cursor || cursor - ws > 2000) {
+                return;
+            }
+            TextStyleSpan[] spans = e.getSpans(ws, ws + 1, TextStyleSpan.class);
+            int have = 0;
+            for (TextStyleSpan sp : spans) {
+                if (e.getSpanStart(sp) <= ws && e.getSpanEnd(sp) > ws) {
+                    have |= sp.getStyleFlags();
+                }
+            }
+            styling = true;
+            try {
+                EditTextCaption c = (EditTextCaption) edit;
+                for (int k = 1; k <= 6; k++) {
+                    int flag = styleFlags[k];
+                    if ((autoStyle & flag) != 0 && (have & flag) == 0) {
+                        c.addStyle(flag, ws, cursor);
+                    }
+                }
+            } finally {
+                styling = false;
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     /** every letter that was just typed gets the chosen automatic styles */
     private void autoStyleApply(Editable e, int grew) {
         if (autoStyle == 0 || styling || converting || !(edit instanceof EditTextCaption)) {
             return;
         }
+        handler.removeCallbacks(recheckStyle);
+        handler.postDelayed(recheckStyle, 80);
         int start = chgStart;
         int end = chgEnd;
         if (start < 0 || end < 0) {
@@ -510,8 +569,8 @@ public class UzScriptChip {
             // the keyboard rewrites it with every letter and the style of the earlier letters would be lost
             start = Math.min(start, cs);
             end = Math.max(end, ce);
-        } else if (chgCount > 1 && !edit.isFocused()) {
-            return; // a draft or a text that the app put in, not typing
+        } else if (chgCount > 1 && !edit.isAttachedToWindow()) {
+            return; // a draft that was put in before the field was shown, not typing
         }
         end = Math.min(end, e.length());
         if (start < 0 || start >= end || end - start > 2000) {
