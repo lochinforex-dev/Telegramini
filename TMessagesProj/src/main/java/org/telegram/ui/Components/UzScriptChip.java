@@ -108,6 +108,7 @@ public class UzScriptChip {
     private final Actions actions;
     private PopupWindow optsPopup;
     private int lastOx = Integer.MIN_VALUE;
+    private int lastOh = -1;
     private int lastOy = Integer.MIN_VALUE;
     private android.widget.LinearLayout optsRow;
     private TextView optSchedule, optEffect, optSilent;
@@ -740,9 +741,23 @@ public class UzScriptChip {
             optsRow.setGravity(Gravity.CENTER_HORIZONTAL);
             optsRow.setPadding(dp(3), dp(4), dp(3), dp(4));
             optsRow.setBackground(pill(Color.WHITE, 23));
-            optSchedule = optButton(ctx, "\uD83D\uDCC5", 0xFF2F86D6, v -> actions.schedule());
-            optEffect = optButton(ctx, "\u2728", 0xFF7A5AF0, v -> actions.effect());
-            optSilent = optButton(ctx, "\uD83D\uDD15", 0xFFE0603A, v -> actions.silent());
+            // only the star is always there; a tap on it opens the calendar and the silent send above it, a second tap sends with an effect
+            optSchedule = optButton(ctx, "\uD83D\uDCC5", 0xFF2F86D6, v -> {
+                setOptsOpen(false);
+                actions.schedule();
+            });
+            optSilent = optButton(ctx, "\uD83D\uDD15", 0xFFE0603A, v -> {
+                setOptsOpen(false);
+                actions.silent();
+            });
+            optEffect = optButton(ctx, "\u2728", 0xFF7A5AF0, v -> {
+                if (!optsOpen) {
+                    setOptsOpen(true);
+                } else {
+                    setOptsOpen(false);
+                    actions.effect();
+                }
+            });
             optsPopup = new PopupWindow(optsRow, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             optsPopup.setFocusable(false);
             optsPopup.setOutsideTouchable(false);
@@ -751,8 +766,8 @@ public class UzScriptChip {
             optsPopup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             optsPopup.setElevation(dp(6));
         }
-        optSchedule.setVisibility(actions.canSchedule() ? View.VISIBLE : View.GONE);
-        optSilent.setVisibility(actions.canSilent() ? View.VISIBLE : View.GONE);
+        optSchedule.setVisibility(optsOpen && actions.canSchedule() ? View.VISIBLE : View.GONE);
+        optSilent.setVisibility(optsOpen && actions.canSilent() ? View.VISIBLE : View.GONE);
         if (!optsPopup.isShowing()) {
             try {
                 int[] pos = optsTarget();
@@ -764,6 +779,26 @@ public class UzScriptChip {
             }
         } else {
             repositionOpts();
+        }
+    }
+
+    private boolean optsOpen;
+    private final Runnable closeOpts = () -> setOptsOpen(false);
+
+    private void setOptsOpen(boolean open) {
+        optsOpen = open;
+        handler.removeCallbacks(closeOpts);
+        if (open) {
+            handler.postDelayed(closeOpts, 6000);
+        }
+        try {
+            if (optSchedule != null && optSilent != null && actions != null) {
+                optSchedule.setVisibility(open && actions.canSchedule() ? View.VISIBLE : View.GONE);
+                optSilent.setVisibility(open && actions.canSilent() ? View.VISIBLE : View.GONE);
+                optsRow.requestLayout();
+                repositionOpts();
+            }
+        } catch (Throwable ignored) {
         }
     }
 
@@ -780,9 +815,10 @@ public class UzScriptChip {
     private void repositionOpts() {
         try {
             int[] pos = optsTarget();
-            if (pos[0] != lastOx || pos[1] != lastOy) {
+            if (pos[0] != lastOx || pos[1] != lastOy || optsRow.getMeasuredHeight() != lastOh) {
                 lastOx = pos[0];
                 lastOy = pos[1];
+                lastOh = optsRow.getMeasuredHeight();
                 optsPopup.update(pos[0], pos[1], optsRow.getMeasuredWidth(), optsRow.getMeasuredHeight());
             }
         } catch (Throwable ignored) {
@@ -790,6 +826,8 @@ public class UzScriptChip {
     }
 
     private void hideOpts() {
+        optsOpen = false;
+        handler.removeCallbacks(closeOpts);
         if (optsPopup != null) {
             try {
                 optsPopup.dismiss();
