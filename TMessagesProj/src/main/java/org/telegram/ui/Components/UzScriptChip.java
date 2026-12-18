@@ -176,6 +176,7 @@ public class UzScriptChip {
         } catch (Throwable ignored) {
             autoStyle = 0;
         }
+        ensureFilter();
         Editable initial = edit.getText();
         prevLen = initial == null ? 0 : initial.length();
         edit.addTextChangedListener(new TextWatcher() {
@@ -197,6 +198,7 @@ public class UzScriptChip {
                 final int grew = s.length() - prevLen;
                 convFrom = -1;
                 convEnd = -1;
+                ensureFilter();
                 autoConvert(s);
                 autoStyleApply(s, grew);
                 refresh();
@@ -205,6 +207,7 @@ public class UzScriptChip {
         edit.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             @Override
             public void onViewAttachedToWindow(View v) {
+                ensureFilter();
                 try {
                     v.getViewTreeObserver().addOnPreDrawListener(preDraw);
                 } catch (Throwable ignored) {
@@ -484,6 +487,63 @@ public class UzScriptChip {
     }
 
     private boolean styling;
+
+    /**
+     * Every piece of text that goes into the field (a letter, a keyboard word, dictated words) gets the automatic styles at the
+     * moment it is inserted, so it does not depend on the timing of the keyboard at all.
+     */
+    private final android.text.InputFilter styleFilter = new android.text.InputFilter() {
+        @Override
+        public CharSequence filter(CharSequence source, int start, int end, android.text.Spanned dest, int dstart, int dend) {
+            try {
+                if (autoStyle == 0 || styling || !(dest instanceof Editable) || end <= start || end - start > 2000) {
+                    return null; // setText (a draft, an edited message) passes an empty dest: left as it is
+                }
+                int flags = 0;
+                for (int k = 1; k <= 6; k++) {
+                    if ((autoStyle & styleFlags[k]) != 0) {
+                        flags |= styleFlags[k];
+                    }
+                }
+                if (flags == 0) {
+                    return null;
+                }
+                if (source instanceof android.text.Spanned) {
+                    android.text.Spanned sp = (android.text.Spanned) source;
+                    if (sp.getSpans(start, end, TextStyleSpan.class).length > 0
+                            || sp.getSpans(start, end, ReplacementSpan.class).length > 0) {
+                        return null; // already styled text or emoji
+                    }
+                }
+                android.text.SpannableStringBuilder out = new android.text.SpannableStringBuilder(source, start, end);
+                TextStyleSpan.TextStyleRun run = new TextStyleSpan.TextStyleRun();
+                run.flags = flags;
+                out.setSpan(new TextStyleSpan(run), 0, out.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                return out;
+            } catch (Throwable t) {
+                return null;
+            }
+        }
+    };
+
+    private void ensureFilter() {
+        try {
+            if (!(edit instanceof EditTextCaption)) {
+                return;
+            }
+            android.text.InputFilter[] old = edit.getFilters();
+            for (android.text.InputFilter f : old) {
+                if (f == styleFilter) {
+                    return;
+                }
+            }
+            android.text.InputFilter[] now = new android.text.InputFilter[old.length + 1];
+            System.arraycopy(old, 0, now, 0, old.length);
+            now[old.length] = styleFilter;
+            edit.setFilters(now);
+        } catch (Throwable ignored) {
+        }
+    }
 
     private final Runnable recheckStyle = new Runnable() {
         @Override
