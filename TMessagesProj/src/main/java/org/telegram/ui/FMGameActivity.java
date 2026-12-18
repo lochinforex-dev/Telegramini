@@ -72,6 +72,8 @@ public class FMGameActivity extends BaseFragment {
     private int hintFrom = -1, hintTo = -1;
     private boolean hintBusy;
     private TextView hintBtn;
+    private TextView hintBadge;
+    private View hintFrameView;
     private int token; // makes an old computer answer harmless after "new game" or undo
 
     public FMGameActivity(int game, int level) {
@@ -140,38 +142,21 @@ public class FMGameActivity extends BaseFragment {
         status.setPadding(dp(12), dp(6), dp(12), dp(4));
         root.addView(status, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        if (mode != ONLINE) {
-            hintBtn = button(context, "", v -> onHintClicked());
-            hintBtn.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(12), 0xFF2A7DE1, 0xFF1F63B8));
-            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
-            hlp.leftMargin = dp(12);
-            hlp.rightMargin = dp(12);
-            hlp.topMargin = dp(8);
-            root.addView(hintBtn, hlp);
-            updateHintButton();
-        }
-
-        LinearLayout buttons = new LinearLayout(context);
-        buttons.setOrientation(LinearLayout.HORIZONTAL);
-        buttons.setGravity(Gravity.CENTER);
-        buttons.setPadding(dp(12), dp(16), dp(12), dp(12));
         if (mode == ONLINE) {
+            LinearLayout buttons = new LinearLayout(context);
+            buttons.setOrientation(LinearLayout.HORIZONTAL);
+            buttons.setGravity(Gravity.CENTER);
+            buttons.setPadding(dp(12), dp(16), dp(12), dp(12));
             actionBtn = button(context, tr("Taslim bo'lish", "Сдаться", "Resign"), v -> confirmResign());
             buttons.addView(actionBtn, new LinearLayout.LayoutParams(0, dp(46), 1f));
-        } else {
-            buttons.addView(button(context, tr("Qaytarish", "Отменить ход", "Undo"), v -> undo()),
-                    new LinearLayout.LayoutParams(0, dp(46), 1f));
-            View gap = new View(context);
-            buttons.addView(gap, new LinearLayout.LayoutParams(dp(12), 1));
-            buttons.addView(button(context, tr("Yangi o'yin", "Новая игра", "New game"), v -> newGame()),
-                    new LinearLayout.LayoutParams(0, dp(46), 1f));
+            root.addView(buttons, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
-        root.addView(buttons, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         if (mode != ONLINE) {
             // a small banner under the game; it is only shown, nothing depends on it
             bannerBox = new android.widget.FrameLayout(context);
-            root.addView(bannerBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            // the free space under the game: the banner sits at its bottom
+            root.addView(bannerBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
             final android.app.Activity act = getParentActivity();
             if (act != null) {
                 int widthDp = (int) (AndroidUtilities.displaySize.x / AndroidUtilities.density);
@@ -190,7 +175,7 @@ public class FMGameActivity extends BaseFragment {
                             ((ViewGroup) view.getParent()).removeView(view);
                         }
                         bannerBox.addView(view, new android.widget.FrameLayout.LayoutParams(
-                                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
+                                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
                     }
 
                     @Override
@@ -273,6 +258,39 @@ public class FMGameActivity extends BaseFragment {
         texts.addView(n);
         texts.addView(sb);
         bar.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (top && mode != ONLINE) {
+            LinearLayout tools = new LinearLayout(context);
+            tools.setOrientation(LinearLayout.HORIZONTAL);
+            tools.setClipChildren(false);
+            bar.setClipChildren(false);
+            FrameLayout hintFrame = toolButton(context, "\uD83D\uDCA1", 0xFF2A7DE1, 0xFF1F63B8, v -> onHintClicked());
+            hintBadge = new TextView(context);
+            hintBadge.setTextColor(0xFF2A7DE1);
+            hintBadge.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11);
+            hintBadge.setTypeface(AndroidUtilities.bold());
+            hintBadge.setGravity(Gravity.CENTER);
+            hintBadge.setMinWidth(dp(18));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(dp(9));
+            bg.setColor(0xFFFFFFFF);
+            hintBadge.setBackground(bg);
+            FrameLayout.LayoutParams blp2 = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(18), Gravity.TOP | Gravity.END);
+            blp2.topMargin = -dp(5);
+            blp2.rightMargin = -dp(5);
+            hintFrame.addView(hintBadge, blp2);
+            hintBtn = hintBadge;
+            hintFrameView = hintFrame;
+            hintFrame.setClipChildren(false);
+            tools.addView(hintFrame, new LinearLayout.LayoutParams(dp(42), dp(42)));
+            LinearLayout.LayoutParams t2 = new LinearLayout.LayoutParams(dp(42), dp(42));
+            t2.leftMargin = dp(8);
+            tools.addView(toolButton(context, "\u21B6", 0xFF1F8A70, 0xFF176B56, v -> undo()), t2);
+            LinearLayout.LayoutParams t3 = new LinearLayout.LayoutParams(dp(42), dp(42));
+            t3.leftMargin = dp(8);
+            tools.addView(toolButton(context, "\u21BB", 0xFF1F8A70, 0xFF176B56, v -> newGame()), t3);
+            bar.addView(tools, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            updateHintButton();
+        }
         if (top) {
             topName = n;
             topSub = sb;
@@ -281,6 +299,19 @@ public class FMGameActivity extends BaseFragment {
             bottomSub = sb;
         }
         return bar;
+    }
+
+    private FrameLayout toolButton(Context context, String glyph, int color, int pressed, View.OnClickListener l) {
+        FrameLayout f = new FrameLayout(context);
+        f.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(12), color, pressed));
+        f.setOnClickListener(l);
+        TextView t = new TextView(context);
+        t.setText(glyph);
+        t.setTextColor(0xFFFFFFFF);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20);
+        t.setGravity(Gravity.CENTER);
+        f.addView(t, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        return f;
     }
 
     /** the bar of the player whose turn it is gets a soft light */
@@ -384,13 +415,13 @@ public class FMGameActivity extends BaseFragment {
     // ------------------------------------------------------------------ professional moves (a rewarded ad gives 5)
 
     private void updateHintButton() {
-        if (hintBtn == null) {
+        if (hintBadge == null) {
             return;
         }
-        hintBtn.setText(hintsLeft > 0
-                ? tr("Professional maslahat · ", "Подсказка профи · ", "Pro hint · ") + hintsLeft
-                : tr("Maslahatlar tugadi", "Подсказки закончились", "No hints left"));
-        hintBtn.setAlpha(hintsLeft > 0 ? 1f : 0.55f);
+        hintBadge.setText(String.valueOf(hintsLeft));
+        if (hintFrameView != null) {
+            hintFrameView.setAlpha(hintsLeft > 0 ? 1f : 0.5f);
+        }
     }
 
     private boolean hintAllowed() {
