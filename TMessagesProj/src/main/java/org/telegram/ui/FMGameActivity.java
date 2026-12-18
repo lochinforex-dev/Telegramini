@@ -65,6 +65,10 @@ public class FMGameActivity extends BaseFragment {
     private int lastFrom = -1, lastTo = -1;
     private boolean thinking;
     private boolean over;
+    private int hintsLeft;
+    private int hintFrom = -1, hintTo = -1;
+    private boolean hintBusy;
+    private TextView hintBtn;
     private int token; // makes an old computer answer harmless after "new game" or undo
 
     public FMGameActivity(int game, int level) {
@@ -132,6 +136,17 @@ public class FMGameActivity extends BaseFragment {
         status.setTextColor(0xFF9FD8B0);
         status.setPadding(dp(12), dp(6), dp(12), dp(4));
         root.addView(status, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        if (mode != ONLINE) {
+            hintBtn = button(context, "", v -> onHintClicked());
+            hintBtn.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(12), 0xFF2A7DE1, 0xFF1F63B8));
+            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+            hlp.leftMargin = dp(12);
+            hlp.rightMargin = dp(12);
+            hlp.topMargin = dp(8);
+            root.addView(hintBtn, hlp);
+            updateHintButton();
+        }
 
         LinearLayout buttons = new LinearLayout(context);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
@@ -280,6 +295,10 @@ public class FMGameActivity extends BaseFragment {
         selected = -1;
         targets.clear();
         lastFrom = lastTo = -1;
+        hintsLeft = 0; // the professional moves are for one game only
+        hintFrom = hintTo = -1;
+        hintBusy = false;
+        updateHintButton();
         updateStatus();
         board.invalidate();
     }
@@ -313,9 +332,124 @@ public class FMGameActivity extends BaseFragment {
             selected = -1;
             targets.clear();
             lastFrom = lastTo = -1;
+            hintFrom = hintTo = -1;
             updateStatus();
             board.invalidate();
         }
+    }
+
+    // ------------------------------------------------------------------ professional moves (a rewarded ad gives 5)
+
+    private static final int HINTS_PER_AD = 5;
+
+    private void updateHintButton() {
+        if (hintBtn == null) {
+            return;
+        }
+        hintBtn.setText(hintsLeft > 0
+                ? tr("Professional maslahat · ", "Подсказка профи · ", "Pro hint · ") + hintsLeft
+                : tr("Professional maslahat (reklama)", "Подсказка профи (реклама)", "Pro hint (watch an ad)"));
+    }
+
+    private boolean hintAllowed() {
+        return !thinking && !over && !hintBusy && result() == 0 && (mode == TWO_PLAYERS || turn() == 1);
+    }
+
+    private void onHintClicked() {
+        if (!hintAllowed() || getParentActivity() == null) {
+            return;
+        }
+        if (hintsLeft > 0) {
+            showHint();
+            return;
+        }
+        AlertDialog.Builder b = new AlertDialog.Builder(getParentActivity());
+        b.setTitle(tr("Professional maslahat", "Подсказка профи", "Pro hint"));
+        b.setMessage(tr("Qisqa reklamani oxirigacha ko'ring: shu o'yinda 5 ta professional yurishni olasiz. Kompyuter eng kuchli yurishni ko'rsatadi.",
+                "Посмотрите короткую рекламу до конца: в этой игре вы получите 5 подсказок профи. Компьютер покажет самый сильный ход.",
+                "Watch a short ad to the end: you get 5 pro hints in this game. The computer shows the strongest move."));
+        b.setPositiveButton(tr("Reklamani ko'rish", "Смотреть рекламу", "Watch ad"), (d, w) -> watchAdForHints());
+        b.setNegativeButton(tr("Kerak emas", "Не нужно", "No thanks"), null);
+        showDialog(b.create());
+    }
+
+    private void watchAdForHints() {
+        final android.app.Activity activity = getParentActivity();
+        if (activity == null || hintBusy) {
+            return;
+        }
+        hintBusy = true;
+        android.widget.Toast.makeText(activity, tr("Reklama yuklanmoqda…", "Загрузка рекламы…", "Loading the ad…"), android.widget.Toast.LENGTH_SHORT).show();
+        org.telegram.messenger.AdMobHelper.loadRewarded(activity, new org.telegram.messenger.AdMobHelper.RewardedCallback() {
+            @Override
+            public void onLoaded(com.google.android.gms.ads.rewarded.RewardedAd ad) {
+                hintBusy = false; // the ad may be closed without a reward: the button must work again
+                org.telegram.messenger.AdMobHelper.showRewarded(activity, ad, () -> {
+                    hintsLeft = HINTS_PER_AD;
+                    updateHintButton();
+                    if (hintAllowed()) {
+                        showHint();
+                    }
+                });
+            }
+
+            @Override
+            public void onFailed() {
+                hintBusy = false;
+                android.widget.Toast.makeText(activity, tr("Hozir reklama yo'q. Birozdan keyin urinib ko'ring.",
+                        "Сейчас нет рекламы. Попробуйте чуть позже.", "No ad right now. Try again in a moment."), android.widget.Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    /** the computer's strongest move for the side to move is shown with two green squares */
+    private void showHint() {
+        if (!hintAllowed() || hintsLeft <= 0) {
+            return;
+        }
+        hintBusy = true;
+        hintsLeft--;
+        updateHintButton();
+        final int my = token;
+        final FMCheckers ckCopy = ck.copy();
+        final FMChess chCopy = ch.copy();
+        new Thread(() -> {
+            int from = -1, to = -1;
+            try {
+                if (game == CHECKERS) {
+                    FMCheckers.Move m = ckCopy.best(5, rnd);
+                    if (m != null) {
+                        from = m.from();
+                        to = m.to();
+                    }
+                } else {
+                    int m = chCopy.best(5, rnd);
+                    if (m >= 0) {
+                        from = FMChess.from(m);
+                        to = FMChess.to(m);
+                    }
+                }
+            } catch (Throwable e) {
+                org.telegram.messenger.FileLog.e(e);
+            }
+            final int hf = from, ht = to;
+            AndroidUtilities.runOnUIThread(() -> {
+                hintBusy = false;
+                if (my != token) {
+                    return;
+                }
+                if (hf < 0) {
+                    hintsLeft++; // nothing to show: the hint is not used
+                    updateHintButton();
+                    return;
+                }
+                hintFrom = hf;
+                hintTo = ht;
+                selected = -1;
+                targets.clear();
+                board.invalidate();
+            });
+        }).start();
     }
 
     private int result() {
@@ -440,6 +574,7 @@ public class FMGameActivity extends BaseFragment {
     }
 
     private void afterMove() {
+        hintFrom = hintTo = -1;
         selected = -1;
         targets.clear();
         board.invalidate();
@@ -705,6 +840,10 @@ public class FMGameActivity extends BaseFragment {
                     p.setShader(null);
                     if (sq == lastFrom || sq == lastTo) {
                         p.setColor(0x55F6E36B);
+                        canvas.drawRect(x, y, x + cell, y + cell, p);
+                    }
+                    if (sq == hintFrom || sq == hintTo) {
+                        p.setColor(0xB02FBF71);
                         canvas.drawRect(x, y, x + cell, y + cell, p);
                     }
                     if (sq == selected) {
