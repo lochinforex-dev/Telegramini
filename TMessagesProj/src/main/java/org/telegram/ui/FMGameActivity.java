@@ -65,7 +65,10 @@ public class FMGameActivity extends BaseFragment {
     private int lastFrom = -1, lastTo = -1;
     private boolean thinking;
     private boolean over;
-    private int hintsLeft;
+    private static final int HINTS_PER_GAME = 6;
+    private int hintsLeft = HINTS_PER_GAME;
+    private android.widget.FrameLayout bannerBox;
+    private com.google.android.gms.ads.AdView bannerView;
     private int hintFrom = -1, hintTo = -1;
     private boolean hintBusy;
     private TextView hintBtn;
@@ -164,6 +167,38 @@ public class FMGameActivity extends BaseFragment {
                     new LinearLayout.LayoutParams(0, dp(46), 1f));
         }
         root.addView(buttons, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        if (mode != ONLINE) {
+            // a small banner under the game; it is only shown, nothing depends on it
+            bannerBox = new android.widget.FrameLayout(context);
+            root.addView(bannerBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            final android.app.Activity act = getParentActivity();
+            if (act != null) {
+                int widthDp = (int) (AndroidUtilities.displaySize.x / AndroidUtilities.density);
+                org.telegram.messenger.AdMobHelper.loadBanner(act, widthDp, 8000, new org.telegram.messenger.AdMobHelper.GateCallback() {
+                    @Override
+                    public void onLoaded(com.google.android.gms.ads.AdView view) {
+                        if (bannerBox == null) {
+                            try {
+                                view.destroy();
+                            } catch (Throwable ignored) {
+                            }
+                            return;
+                        }
+                        bannerView = view;
+                        if (view.getParent() instanceof ViewGroup) {
+                            ((ViewGroup) view.getParent()).removeView(view);
+                        }
+                        bannerBox.addView(view, new android.widget.FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
+                    }
+
+                    @Override
+                    public void onFailed() {
+                    }
+                });
+            }
+        }
 
         fragmentView = root;
         if (mode == ONLINE) {
@@ -275,6 +310,14 @@ public class FMGameActivity extends BaseFragment {
     @Override
     public void onFragmentDestroy() {
         token++;
+        try {
+            if (bannerView != null) {
+                bannerView.destroy();
+            }
+        } catch (Throwable ignored) {
+        }
+        bannerView = null;
+        bannerBox = null;
         if (mode == ONLINE) {
             FMGameNet.setListener(null);
             FMGameNet.viewing = 0;
@@ -295,7 +338,7 @@ public class FMGameActivity extends BaseFragment {
         selected = -1;
         targets.clear();
         lastFrom = lastTo = -1;
-        hintsLeft = 0; // the professional moves are for one game only
+        hintsLeft = HINTS_PER_GAME; // the professional moves are for one game only
         hintFrom = hintTo = -1;
         hintBusy = false;
         updateHintButton();
@@ -340,15 +383,14 @@ public class FMGameActivity extends BaseFragment {
 
     // ------------------------------------------------------------------ professional moves (a rewarded ad gives 5)
 
-    private static final int HINTS_PER_AD = 5;
-
     private void updateHintButton() {
         if (hintBtn == null) {
             return;
         }
         hintBtn.setText(hintsLeft > 0
                 ? tr("Professional maslahat · ", "Подсказка профи · ", "Pro hint · ") + hintsLeft
-                : tr("Professional maslahat (reklama)", "Подсказка профи (реклама)", "Pro hint (watch an ad)"));
+                : tr("Maslahatlar tugadi", "Подсказки закончились", "No hints left"));
+        hintBtn.setAlpha(hintsLeft > 0 ? 1f : 0.55f);
     }
 
     private boolean hintAllowed() {
@@ -359,47 +401,13 @@ public class FMGameActivity extends BaseFragment {
         if (!hintAllowed() || getParentActivity() == null) {
             return;
         }
-        if (hintsLeft > 0) {
-            showHint();
+        if (hintsLeft <= 0) {
+            android.widget.Toast.makeText(getParentActivity(), tr("Bu o'yinda maslahatlar tugadi. Yangi o'yinda yana 6 ta bo'ladi.",
+                    "В этой игре подсказки закончились. В новой игре будет ещё 6.",
+                    "No hints left in this game. A new game gives 6 more."), android.widget.Toast.LENGTH_SHORT).show();
             return;
         }
-        AlertDialog.Builder b = new AlertDialog.Builder(getParentActivity());
-        b.setTitle(tr("Professional maslahat", "Подсказка профи", "Pro hint"));
-        b.setMessage(tr("Qisqa reklamani oxirigacha ko'ring: shu o'yinda 5 ta professional yurishni olasiz. Kompyuter eng kuchli yurishni ko'rsatadi.",
-                "Посмотрите короткую рекламу до конца: в этой игре вы получите 5 подсказок профи. Компьютер покажет самый сильный ход.",
-                "Watch a short ad to the end: you get 5 pro hints in this game. The computer shows the strongest move."));
-        b.setPositiveButton(tr("Reklamani ko'rish", "Смотреть рекламу", "Watch ad"), (d, w) -> watchAdForHints());
-        b.setNegativeButton(tr("Kerak emas", "Не нужно", "No thanks"), null);
-        showDialog(b.create());
-    }
-
-    private void watchAdForHints() {
-        final android.app.Activity activity = getParentActivity();
-        if (activity == null || hintBusy) {
-            return;
-        }
-        hintBusy = true;
-        android.widget.Toast.makeText(activity, tr("Reklama yuklanmoqda…", "Загрузка рекламы…", "Loading the ad…"), android.widget.Toast.LENGTH_SHORT).show();
-        org.telegram.messenger.AdMobHelper.loadRewarded(activity, new org.telegram.messenger.AdMobHelper.RewardedCallback() {
-            @Override
-            public void onLoaded(com.google.android.gms.ads.rewarded.RewardedAd ad) {
-                hintBusy = false; // the ad may be closed without a reward: the button must work again
-                org.telegram.messenger.AdMobHelper.showRewarded(activity, ad, () -> {
-                    hintsLeft = HINTS_PER_AD;
-                    updateHintButton();
-                    if (hintAllowed()) {
-                        showHint();
-                    }
-                });
-            }
-
-            @Override
-            public void onFailed() {
-                hintBusy = false;
-                android.widget.Toast.makeText(activity, tr("Hozir reklama yo'q. Birozdan keyin urinib ko'ring.",
-                        "Сейчас нет рекламы. Попробуйте чуть позже.", "No ad right now. Try again in a moment."), android.widget.Toast.LENGTH_LONG).show();
-            }
-        });
+        showHint();
     }
 
     /** the computer's strongest move for the side to move is shown with two green squares */
