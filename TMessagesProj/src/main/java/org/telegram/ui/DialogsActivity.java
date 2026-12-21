@@ -8992,7 +8992,34 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 public void onItemRangeRemoved(int positionStart, int itemCount) {
                     changed();
                 }
+
+                @Override
+                public void onItemRangeMoved(int fromPosition, int toPosition, int itemCount) {
+                    changed(); // a chat got a new message and jumped to the top
+                }
+
+                @Override
+                public void onItemRangeChanged(int positionStart, int itemCount) {
+                    changed();
+                }
+
+                @Override
+                public void onItemRangeChanged(int positionStart, int itemCount, Object payload) {
+                    changed();
+                }
             });
+            // whatever moved the list (a new message, coming back from a group, an ad row): after every layout, if the list
+            // stands still with the hidden archive row showing, put it back out of sight
+            final RecyclerListView lv = viewPages[a].listView;
+            if (lv != null && watchedAdapters.add(lv)) {
+                lv.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or2, ob) -> {
+                    if (l != ol || t != ot || r != or2 || b != ob) {
+                        return;
+                    }
+                    AndroidUtilities.cancelRunOnUIThread(rehideArchiveRunnable);
+                    AndroidUtilities.runOnUIThread(rehideArchiveRunnable, 200);
+                });
+            }
         }
     }
 
