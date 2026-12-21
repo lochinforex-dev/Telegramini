@@ -181,12 +181,15 @@ public class FMBadge {
         TLRPC.UserFull full = org.telegram.messenger.MessagesController.getInstance(account).getUserFull(user.id);
         if (full != null && full.about != null) {
             long[] b = read(full.about);
-            bioBadge.put(user.id, valid(b) ? b : null);
-            bioAt.put(user.id, System.currentTimeMillis());
+            // what the phone remembers may be old (the badge was set after it was saved): it only gives a first answer,
+            // the time of the last real reload is not touched here
+            if (b != null || !bioBadge.containsKey(user.id)) {
+                bioBadge.put(user.id, valid(b) ? b : null);
+            }
         }
         Long at = bioAt.get(user.id);
         long now = System.currentTimeMillis();
-        if (at == null || now - at > 10L * 60L * 1000L) {
+        if (at == null || now - at > 5L * 60L * 1000L) {
             bioAt.put(user.id, now);
             queue.add(user);
             pump(account);
