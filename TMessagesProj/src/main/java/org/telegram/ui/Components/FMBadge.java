@@ -167,19 +167,20 @@ public class FMBadge {
     private static final java.util.HashMap<Long, Long> bioAt = new java.util.HashMap<>();
     private static final java.util.ArrayDeque<TLRPC.User> queue = new java.util.ArrayDeque<>();
     private static boolean busy, reloadPending;
+    private static final java.util.HashSet<Long> bioLoaded = new java.util.HashSet<>();
 
     /** {id, expiryMs} from the name, or (for saved contacts) from the bio; null when there is no valid badge */
     public static synchronized long[] activeWithBio(TLRPC.User user) {
         long[] r = active(user);
-        if (r != null) {
+        if (user == null || !(user.contact || user.mutual_contact) || user.bot) {
             return r;
         }
-        if (user == null || !(user.contact || user.mutual_contact) || user.bot) {
-            return null;
-        }
+        // A saved contact's name is a copy that the phone keeps (it may even hold an old code that was copied when the
+        // contact was added), so it never changes when the owner picks another badge. Once the bio of this contact has been
+        // loaded, only the bio decides; the name is used only until then.
         int account = org.telegram.messenger.UserConfig.selectedAccount;
         TLRPC.UserFull full = org.telegram.messenger.MessagesController.getInstance(account).getUserFull(user.id);
-        if (full != null && full.about != null) {
+        if (!bioLoaded.contains(user.id) && full != null && full.about != null) {
             long[] b = read(full.about);
             // what the phone remembers may be old (the badge was set after it was saved): it only gives a first answer,
             // the time of the last real reload is not touched here
@@ -193,6 +194,9 @@ public class FMBadge {
             bioAt.put(user.id, now);
             queue.add(user);
             pump(account);
+        }
+        if (!bioLoaded.contains(user.id)) {
+            return r;
         }
         long[] c = bioBadge.get(user.id);
         return valid(c) ? c : null;
@@ -209,9 +213,14 @@ public class FMBadge {
                 org.telegram.messenger.MessagesController.getInstance(account).loadFullUser(u, 0, true, full -> {
                     synchronized (FMBadge.class) {
                         long[] b = full != null && full.about != null ? read(full.about) : null;
-                        bioBadge.put(u.id, valid(b) ? b : null);
+                        long[] after = valid(b) ? b : null;
+                        // what the list showed until now: the name's copy before the first load, the bio afterwards
+                        long[] was = bioLoaded.contains(u.id) ? bioBadge.get(u.id) : active(u);
+                        boolean changed = after == null ? was != null : (was == null || was[0] != after[0] || was[1] != after[1]);
+                        bioBadge.put(u.id, after);
                         bioAt.put(u.id, System.currentTimeMillis());
-                        if (b != null && !reloadPending) {
+                        bioLoaded.add(u.id);
+                        if (changed && !reloadPending) {
                             reloadPending = true;
                             AndroidUtilities.runOnUIThread(() -> {
                                 reloadPending = false;
