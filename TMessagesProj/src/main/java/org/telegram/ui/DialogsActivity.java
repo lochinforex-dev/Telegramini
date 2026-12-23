@@ -7199,6 +7199,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         AndroidUtilities.runOnUIThread(rehideArchiveRunnable, 250);
         AndroidUtilities.runOnUIThread(rehideArchiveRunnable, 900);
         AndroidUtilities.runOnUIThread(rehideArchiveRunnable, 2000);
+        scheduleForceRehide();
         if (viewPages != null) {
             for (int a = 0; a < viewPages.length; a++) {
                 if (viewPages[a].dialogsType == 0 && viewPages[a].archivePullViewState == ARCHIVE_ITEM_STATE_HIDDEN && viewPages[a].layoutManager.findFirstVisibleItemPosition() == 0 && hasHiddenArchive()) {
@@ -8961,7 +8962,17 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     private final java.util.HashSet<Object> watchedAdapters = new java.util.HashSet<>();
-    private final Runnable rehideArchiveRunnable = this::rehideArchive;
+    private final Runnable rehideArchiveRunnable = () -> rehideArchive(false);
+    private final Runnable rehideArchiveForceRunnable = () -> rehideArchive(true);
+
+    /** Coming back from a chat/group/forum: whatever state the list was left in, the archive row goes out of sight. */
+    private void scheduleForceRehide() {
+        AndroidUtilities.cancelRunOnUIThread(rehideArchiveForceRunnable);
+        AndroidUtilities.runOnUIThread(rehideArchiveForceRunnable, 50);
+        AndroidUtilities.runOnUIThread(rehideArchiveForceRunnable, 300);
+        AndroidUtilities.runOnUIThread(rehideArchiveForceRunnable, 700);
+        AndroidUtilities.runOnUIThread(rehideArchiveForceRunnable, 1500);
+    }
 
     /** When an ad row is added to the list later, the hidden archive row must not slide into view as an empty gap. */
     private void watchHiddenArchive() {
@@ -9023,7 +9034,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
-    private void rehideArchive() {
+    private void rehideArchive(boolean force) {
         if (viewPages == null) {
             return;
         }
@@ -9032,9 +9043,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             if (page == null || page.layoutManager == null || page.listView == null) {
                 continue;
             }
-            if (page.dialogsType == DIALOGS_TYPE_DEFAULT && page.archivePullViewState == ARCHIVE_ITEM_STATE_HIDDEN
+            if (page.dialogsType == DIALOGS_TYPE_DEFAULT && (force || page.archivePullViewState == ARCHIVE_ITEM_STATE_HIDDEN)
                     && hasHiddenArchive() && page.listView.getScrollState() == RecyclerView.SCROLL_STATE_IDLE
                     && page.layoutManager.findFirstVisibleItemPosition() == 0) {
+                page.archivePullViewState = ARCHIVE_ITEM_STATE_HIDDEN;
                 page.layoutManager.scrollToPositionWithOffset(1, (int) scrollYOffset);
             }
         }
@@ -9124,6 +9136,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (rightSlidingDialogContainer != null && rightSlidingDialogContainer.hasFragment()) {
             rightSlidingDialogContainer.getFragment().onTransitionAnimationEnd(isOpen, backward);
         } else {
+            if (isOpen) {
+                scheduleForceRehide();
+            }
             if (isOpen && blurredView != null && blurredView.getVisibility() == View.VISIBLE) {
                 blurredView.setVisibility(View.GONE);
                 blurredView.setBackground(null);
